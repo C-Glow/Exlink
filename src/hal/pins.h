@@ -1,0 +1,42 @@
+#pragma once
+// 引脚常量集中定义（原散落在 main.cpp 顶部）
+namespace hal {
+namespace pins {
+
+// 触摸屏（CST816T, I2C）
+constexpr int TOUCH_SDA = 18;
+constexpr int TOUCH_SCL = 21;
+constexpr int TOUCH_RST = 16;
+constexpr int TOUCH_INT = -1;
+
+// 三向按键
+constexpr int KEY_RIGHT = 38;
+constexpr int KEY_LEFT  = 39;
+constexpr int KEY_PUSH  = 40;
+constexpr uint32_t LONG_PRESS_MS = 300;
+
+// 蜂鸣器（LEDC 通道 1）
+constexpr int BUZZER_PIN    = 3;
+constexpr int BUZZER_CH     = 1;
+constexpr int BUZZER_FREQ   = 1000;
+constexpr int BUZZER_RES    = 8;
+constexpr int BUZZER_DUTY   = 3;   // 轻响占空比
+
+// PWM 输出（LEDC 通道 2）
+constexpr int PWM_PIN  = 5;
+constexpr int PWM_CH   = 2;
+constexpr int PWM_RES  = 8;
+
+// ADC 采样（DSO / 电压表）
+constexpr int ADC_PIN_A = 2;
+constexpr int ADC_PIN_B = 4;
+
+// INA226（I2C 与触摸共总线）
+constexpr int INA_SDA = 18;
+constexpr int INA_SCL = 21;
+
+// 其它
+constexpr int LED_PIN = 1;
+
+} // namespace pins
+} // namespace hal
