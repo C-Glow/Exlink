@@ -5,24 +5,24 @@ using ui_common::PinBadge;
 using ui_common::rowHint;
 
 namespace {
-// 原 pinmap_init 的 26 个徽章：{顶字, 底字省略, 序号, 颜色}
+// 原 pinmap_init 的 26 个徽章：{上排功能名, 下排引脚号, 颜色}
 const PinBadge kRow1[] = {
-    {"GD", nullptr, "1",  0x696969}, {"IO", nullptr, "2",  0xA52A2A},
-    {"3V", nullptr, "3",  0xFF0000}, {"5V", nullptr, "4",  0xFF0000},
-    {"CO", nullptr, "5",  0x008000}, {"PW", nullptr, "6",  0x008000},
-    {"SL", nullptr, "7",  0x0000FF}, {"SA", nullptr, "8",  0x0000FF},
-    {"DI", nullptr, "9",  0xC71585}, {"CL", nullptr, "10", 0xC71585},
-    {"RS", nullptr, "11", 0xC71585}, {"RX", nullptr, "12", 0xFF8C00},
-    {"TX", nullptr, "13", 0xFF8C00},
+    {"GD", "1", 0x696969}, {"IO", "2", 0xA52A2A},
+    {"3V", "3", 0xFF0000}, {"5V", "4", 0xFF0000},
+    {"CO", "5", 0x008000}, {"PW", "6", 0x008000},
+    {"SL", "7", 0x0000FF}, {"SA", "8", 0x0000FF},
+    {"DI", "9", 0xC71585}, {"CL", "10", 0xC71585},
+    {"RS", "11", 0xC71585}, {"RX", "12", 0xFF8C00},
+    {"TX", "13", 0xFF8C00},
 };
 const PinBadge kRow2[] = {
-    {"GD", nullptr, "14", 0x696969}, {"C0", nullptr, "15", 0x20B2AA},
-    {"C1", nullptr, "16", 0x20B2AA}, {"C2", nullptr, "17", 0x20B2AA},
-    {"C3", nullptr, "18", 0x20B2AA}, {"C4", nullptr, "19", 0x20B2AA},
-    {"C5", nullptr, "20", 0x20B2AA}, {"C6", nullptr, "21", 0x20B2AA},
-    {"C7", nullptr, "22", 0x20B2AA}, {"DI", nullptr, "23", 0x006400},
-    {"CL", nullptr, "24", 0x006400}, {"RX", nullptr, "25", 0xFF1493},
-    {"TX", nullptr, "26", 0xFF1493},
+    {"GD", "14", 0x696969}, {"C0", "15", 0x20B2AA},
+    {"C1", "16", 0x20B2AA}, {"C2", "17", 0x20B2AA},
+    {"C3", "18", 0x20B2AA}, {"C4", "19", 0x20B2AA},
+    {"C5", "20", 0x20B2AA}, {"C6", "21", 0x20B2AA},
+    {"C7", "22", 0x20B2AA}, {"DI", "23", 0x006400},
+    {"CL", "24", 0x006400}, {"RX", "25", 0xFF1493},
+    {"TX", "26", 0xFF1493},
 };
 
 class PinmapApp : public App {

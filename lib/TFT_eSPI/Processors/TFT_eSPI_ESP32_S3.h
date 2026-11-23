@@ -84,7 +84,10 @@ SPI3_HOST = 2
   #elif CONFIG_IDF_TARGET_ESP32S2
     #define SPI_PORT 2 //FSPI(ESP32 S2)
   #elif CONFIG_IDF_TARGET_ESP32S3
-    #define SPI_PORT FSPI
+    // 修复：Arduino-ESP32 core 3.x 中 FSPI == 0，而 IDF 的
+    // REG_SPI_BASE(i) 在 i<2 时返回 0，导致 _spi_user 指向 0x10
+    // （StoreProhibited 崩溃）。REG_SPI_BASE 期望的 GPSPI2 端口号是 2。
+    #define SPI_PORT 2
   #endif
 #endif
 
@@ -329,10 +332,13 @@ SPI3_HOST = 2
     #endif
 
     #if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32S2)
-      #if (TFT_MISO == -1)
-        #undef TFT_MISO
-        #define TFT_MISO TFT_MOSI
-      #endif
+      // 修复：原逻辑在 TFT_MISO==-1 时把它改成 TFT_MOSI，导致 spi.begin() 把同一个
+      // GPIO 同时配置成输入和输出。ESP32-S3 上这会让 SPI 外设停摆——init() 里第一次
+      // writecommand() 就永久阻塞在 spi.transfer()（等待永远不来的接收完成信号），
+      // 表现为 tft.init() 不返回、屏幕全黑。
+      // 屏幕只写不读，保持 MISO=-1 使用单向 SPI 即可正常输出。
+      #undef TFT_MISO
+      #define TFT_MISO -1
     #endif
 
   #endif

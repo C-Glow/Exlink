@@ -78,10 +78,10 @@
  *====================*/
 
 /*Default display refresh period. LVG will redraw changed areas with this period time*/
-#define LV_DISP_DEF_REFR_PERIOD 10      /*[ms]*/
+#define LV_DISP_DEF_REFR_PERIOD 16      /*[ms] ~60Hz，与 40-80MHz SPI 的实际吞吐匹配；设成 10(100Hz) 会让 LVGL 一直排队重绘反而掉帧*/
 
 /*Input device read period in milliseconds*/
-#define LV_INDEV_DEF_READ_PERIOD 15     /*[ms]*/
+#define LV_INDEV_DEF_READ_PERIOD 8      /*[ms] 触摸更跟手；15ms 会有明显延迟感*/
 
 /*Use a custom tick source that tells the elapsed time in milliseconds.
  *It removes the need to manually update the tick with `lv_tick_inc()`)*/

@@ -7,12 +7,40 @@
  */
 namespace ui_common {
 
+/**
+ * 引脚徽章。
+ *
+ * 两种用法，文字内容不同但结构一致：
+ *   - 侧面引脚图（kBadgeTall）：上排=功能名(GD)，下排=引脚号(1)
+ *   - 底部 ROW1（kBadgeFlat）：  上排=引脚号(1)，下排=功能名(GND)
+ * 两者的上下顺序不同，所以用 top/bottom 两个字段各自表示「哪一行放什么」，
+ * 而不是用「top=功能名」这种固定语义，否则总有一处画反。
+ */
 struct PinBadge {
-    const char* top;    // 上排短文字，如 "GD"
-    const char* bottom; // 下排编号，如 "1"
-    const char* number; // 引脚序号
-    uint32_t color;
+    const char* top;    // 上排文字
+    const char* bottom; // 下排文字
+    uint32_t    color;
 };
+
+/** 徽章规格：宽 / 高、两行文字的字号、以及两行各自的垂直内缩 */
+struct BadgeSize {
+    int w;
+    int h;
+    int topFont;    // 上排字号：10 / 12 / 16
+    int bottomFont; // 下排字号：10 / 12 / 16
+    int topPad;     // 上排距上沿
+    int bottomPad;  // 下排距下沿
+};
+
+/** 侧面引脚图用的窄高徽章：21x65（上排功能名 12 号，下排引脚号 16 号） */
+constexpr BadgeSize kBadgeTall{21, 65, 12, 16, 0, 0};
+
+/**
+ * 底部 ROW1 用的宽扁徽章：50x35（205+35=240，正好贴住屏幕下沿）。
+ * 上排引脚号用 12 号（行高 15），下排功能名用 16 号（行高 18），
+ * 15+18=33 < 35，两行不会互相压住。
+ */
+constexpr BadgeSize kBadgeFlat{50, 35, 12, 16, 2, 0};
 
 /**
  * 在 parent 顶部画标题栏：左侧返回按钮（返回回调由调用方给）+ 标题。
@@ -20,7 +48,13 @@ struct PinBadge {
  */
 lv_obj_t* buildTopBar(lv_obj_t* parent, const char* title, bool showBack, lv_event_cb_t backCb);
 
-/** 引脚徽章（原 rounded_rectN 样板代码收敛） */
+/**
+ * 引脚徽章（原 rounded_rectN 样板代码收敛）。
+ * size 决定宽高与字号；默认用 kBadgeTall。
+ */
+void pinBadge(lv_obj_t* parent, int x, int y, const PinBadge& badge, const BadgeSize& size);
+
+/** 同上，尺寸固定为侧面引脚图的窄高规格 21x65 */
 void pinBadge(lv_obj_t* parent, int x, int y, const PinBadge& badge);
 
 /** ROW1 提示标签（各 App 底部通用） */

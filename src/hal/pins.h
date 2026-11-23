@@ -14,6 +14,7 @@ constexpr int KEY_RIGHT = 38;
 constexpr int KEY_LEFT  = 39;
 constexpr int KEY_PUSH  = 40;
 constexpr uint32_t LONG_PRESS_MS = 300;
+constexpr uint16_t BEEP_MS = 30;   // 按键提示音时长（原 100ms 偏长，连按时会拖慢手感）
 
 // 蜂鸣器（LEDC 通道 1）
 constexpr int BUZZER_PIN    = 3;

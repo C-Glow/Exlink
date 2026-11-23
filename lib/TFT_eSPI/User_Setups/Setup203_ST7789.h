@@ -4,13 +4,17 @@
 #define ST7789_DRIVER     // Configure all registers
 // #define ST7789_2_DRIVER
 
-#define TFT_WIDTH  320
-#define TFT_HEIGHT 240
+// ST7789 面板。TFT_WIDTH/TFT_HEIGHT 必须按“原生竖屏”填写，
+// 旋转表以它为基础推导各 rotation 的宽高（见 ST7789_Rotation.h）。
+// 面板物理分辨率 320x240，原生竖屏即 240(W) x 320(H)。
+// 填反会有半屏黑边/画面错位。
+#define TFT_WIDTH  240
+#define TFT_HEIGHT 320
 
 // #define CGRAM_OFFSET      // Library will add offsets required
 
-#define TFT_RGB_ORDER TFT_RGB  // Colour order Red-Green-Blue
-//#define TFT_RGB_ORDER TFT_BGR  // Colour order Blue-Green-Red
+//#define TFT_RGB_ORDER TFT_RGB  // Colour order Red-Green-Blue
+#define TFT_RGB_ORDER TFT_BGR  // 修正：屏幕实际 RGB 通道与仿真相反，用 BGR 才一致
 
 #define TFT_INVERSION_ON
 //#define TFT_INVERSION_OFF
@@ -66,6 +70,7 @@
 // #define SPI_FREQUENCY  27000000
 #define SPI_FREQUENCY  80000000
 // #define SPI_FREQUENCY  40000000
+// 80MHz 是 S3 + ST7789 的常用稳定上限；若出现雪花/闪烁再降回 40MHz
 
 
 #define SPI_READ_FREQUENCY  20000000

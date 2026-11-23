@@ -15,28 +15,60 @@ InaService& ina_service() {
 void InaService::begin() {
     data_.valid = false;
     Wire.begin(hal_pins::INA_SDA, hal_pins::INA_SCL);
-    while (true) {
-        uint8_t found = INA.begin(10, 10000);
-        for (uint8_t i = 0; i < found; i++) {
-            if (strcmp(INA.getDeviceName(i), "INA226") == 0) {
-                dev_ = i;
-                INA.reset(dev_);
-                INA.setAveraging(4, dev_);
-                INA.setBusConversion(8244, dev_);
-                INA.setShuntConversion(8244, dev_);
-                data_.valid = true;
-                Serial.println("INA226 ready");
-                return;
-            }
+    i2cReady_ = true;
+    // 只探测一次，不再阻塞启动：没找到就交给 tick() 后台重试，
+    // 保证 UI/开机动画先跑起来（原 while(true) 会把画面永远卡黑）。
+    probe();
+}
+
+bool InaService::probe() {
+    if (!i2cReady_) return false;
+    uint8_t found = INA.begin(10, 10000);
+    for (uint8_t i = 0; i < found; i++) {
+        const char* nm = INA.getDeviceName(i);
+        if (nm && strcmp(nm, "INA226") == 0) {
+            dev_ = i;
+            initSensor();
+            data_.valid = true;
+            Serial.println("INA226 ready");
+            return true;
         }
-        Serial.println("No INA found. Retrying in 5s...");
-        delay(5000);
     }
+    data_.valid = false;
+    return false;
+}
+
+void InaService::initSensor() {
+    INA.reset(dev_);
+    INA.setAveraging(4, dev_);
+    INA.setBusConversion(8244, dev_);
+    INA.setShuntConversion(8244, dev_);
 }
 
 void InaService::tick() {
-    if (!data_.valid || !sampling_) return;
+    if (!data_.valid) {
+        // 每 3s 后台重试一次；探到就接着测，探不到不影响界面
+        uint32_t now = millis();
+        if (now - lastProbeMs_ >= 3000) {
+            lastProbeMs_ = now;
+            if (!probe()) return;
+        } else {
+            return;
+        }
+    }
+    if (!sampling_) return;
 
+    /* 采样节流：INA226 的转换时间本身就是 8.2ms（固件 setBusConversion(8244)），
+     * 60Hz 读取拿到的多半是同一个值；而且每次采样是 3 次 I2C 事务 ≈ 0.3ms，
+     * 每帧都做会白白吃掉帧预算。按 100ms 采一次即可。 */
+    uint32_t now = millis();
+    if (now - lastSampleMs_ < kSampleIntervalMs) return;
+    lastSampleMs_ = now;
+
+    sample();
+}
+
+void InaService::sample() {
     uint64_t vol = INA.getBusMilliVolts(dev_);
     int64_t cur = INA.getBusMicroAmps(dev_) / 5000;
     if (cur > 20 * 1000) cur = 0;

@@ -19,7 +19,10 @@
 
 // Only ONE line below should be uncommented.  Add extra lines and files as needed.
 
- #include <User_Setup.h>           // Default setup is root library folder
+// 屏蔽默认的 User_Setup.h：它定义 ILI9341_DRIVER，会与下方 Setup203 的
+// ST7789_DRIVER 冲突。驱动选择链里 ILI9341 优先，导致本屏（ST7789）被
+// 用 ILI9341 的初始化序列驱动 → 花屏/乱码/颜色错乱。
+//#include <User_Setup.h>           // Default setup is root library folder
 
 //#include <User_Setups/Setup1_ILI9341.h>  // Setup file for ESP8266 configured for my ILI9341
 //#include <User_Setups/Setup2_ST7735.h>   // Setup file for ESP8266 configured for my ST7735

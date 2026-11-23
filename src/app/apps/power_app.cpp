@@ -22,13 +22,17 @@ public:
         digitalWrite(hal::pins::LED_PIN, LOW);
         ina_service().setSampling(true);
 
-        voltLbl_ = makeValueLabel(0xFF0000, 40, 10);
-        curLbl_  = makeValueLabel(0x00FF7F, 40, 35);
-        wattLbl_ = makeValueLabel(0x00FFFF, 40, 60);
+        /* 数值 / 单位标签的行距必须 >= 字号 28 的行高(30px)，否则
+         * "5.000" 这类文本会与下一行相交（基线用的 25px 间距在真机上
+         * 就会压字，这里按行高对齐）。起点 8 → 三行结束于 98，
+         * 正好让开 y=100 的图表。 */
+        voltLbl_ = makeValueLabel(0xFF0000, 40, 8);
+        curLbl_  = makeValueLabel(0x00FF7F, 40, 38);
+        wattLbl_ = makeValueLabel(0x00FFFF, 40, 68);
 
-        makeUnitLabel(0xFF0000, "V", 126, 10);
-        makeUnitLabel(0x00FF7F, "A", 126, 35);
-        makeUnitLabel(0x00FFFF, "W", 121, 60);
+        makeUnitLabel(0xFF0000, "V", 126, 8);
+        makeUnitLabel(0x00FF7F, "A", 126, 38);
+        makeUnitLabel(0xFFFF00, "W", 121, 68);
 
         voltChart_ = makeChart(0, 12, 30, 100);
         voltSer_ = lv_chart_add_series(voltChart_, lv_color_hex(0xFF0000), LV_CHART_AXIS_PRIMARY_Y);
@@ -37,9 +41,9 @@ public:
 
         makeControlButtons();
 
-        PinBadge badges[2] = {{"1", nullptr, "GND", 0x696969}, {"2", nullptr, "OUT", 0x8B0000}};
-        pinBadge(lv_scr_act(), 26, 205, badges[0]);
-        pinBadge(lv_scr_act(), 76, 205, badges[1]);
+        PinBadge badges[2] = {{"1", "GND", 0x696969}, {"2", "OUT", 0x8B0000}};
+        pinBadge(lv_scr_act(), 26, 205, badges[0], ui_common::kBadgeFlat);
+        pinBadge(lv_scr_act(), 76, 205, badges[1], ui_common::kBadgeFlat);
         rowHint(lv_scr_act(), "#FFD700 ROW1#", 200, 210);
     }
 
