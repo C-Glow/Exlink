@@ -1,0 +1,45 @@
+/**
+ * host 单测入口：只链接 src/domain 下的纯逻辑源文件，不碰 Arduino / LVGL / SDL。
+ *
+ * 这些用例跑在开发机上（`bash tests/host/run.sh`），比仿真器快两个数量级，
+ * 用来钉住"换算系数、电荷累计、环形缓冲、菜单坐标"这些纯逻辑规则 ——
+ * 它们在仿真器里只能间接观察。
+ */
+#include <cstdio>
+
+void test_units();
+void test_ina_convert();
+void test_freq_measure();
+void test_fmt();
+void test_spsc_ring();
+void test_menu_model();
+void test_every();
+
+namespace host {
+extern int g_failures;
+extern int g_checks;
+} // namespace host
+
+int main() {
+    struct Case {
+        const char* name;
+        void (*fn)();
+    } cases[] = {
+        {"units", &test_units},
+        {"ina_convert", &test_ina_convert},
+        {"freq_measure", &test_freq_measure},
+        {"fmt", &test_fmt},
+        {"spsc_ring", &test_spsc_ring},
+        {"menu_model", &test_menu_model},
+        {"every", &test_every},
+    };
+
+    for (const Case& c : cases) {
+        const int before = host::g_failures;
+        c.fn();
+        std::printf("[%s] %s\n", host::g_failures == before ? "PASS" : "FAIL", c.name);
+    }
+
+    std::printf("\n%d checks, %d failures\n", host::g_checks, host::g_failures);
+    return host::g_failures == 0 ? 0 : 1;
+}

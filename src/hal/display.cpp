@@ -1,16 +1,18 @@
 #include "display.h"
-#include <lvgl.h>
+
 #include <Arduino.h>
-#include "pins.h"
+#include <lvgl.h>
+
 #include "buzzer.h"
+#include "drivers/keys.h"
+#include "drivers/panel_st7789.h"
+#include "drivers/touch_cst816t.h"
+#include "hal/input_events.h"  // EXLINK_EVENT_BACK_LONGPRESS（长按 PUSH 返回的事件码）
+#include "pins.h"
 #include "perf.h"
-#include "CST816T.h"
 
 namespace hal {
 namespace display {
-
-static TFT_eSPI tft_instance;
-static CST816T touch(pins::TOUCH_SDA, pins::TOUCH_SCL, pins::TOUCH_RST, pins::TOUCH_INT);
 
 static lv_disp_draw_buf_t draw_buf;
 /* 绘制缓冲：40 行（= 12800 像素，25.6KB）。
@@ -27,103 +29,85 @@ static constexpr int kDrawBufLines = 40;
 static lv_color_t buf[SCREEN_W * kDrawBufLines];
 lv_indev_t* keypad_indev = nullptr;
 
-TFT_eSPI& tft() { return tft_instance; }
-
-// ---- LVGL flush / 触摸 / 按键回调（原 main.cpp 逻辑原样迁入）----
+// ---- LVGL 回调：只做"LVGL 语义"与"驱动"之间的翻译 ----
 
 static void disp_flush_cb(lv_disp_drv_t* disp, const lv_area_t* area, lv_color_t* color_p) {
     uint32_t w = (area->x2 - area->x1 + 1);
     uint32_t h = (area->y2 - area->y1 + 1);
     perf::spi_begin();          /* 只量 SPI 传输本身 */
-    tft_instance.startWrite();
-    tft_instance.setAddrWindow(area->x1, area->y1, w, h);
     /* swap=true：ST7789 要大端，而 LV_COLOR_16_SWAP=0 时 LVGL 给的是小端，
-     * 所以每个像素都要字节交换（走 pushSwapBytePixels）。
-     * 想省掉这一步就得开 LV_COLOR_16_SWAP=1，但那会让 main_png.c 里
-     * 已生成的图标颜色错乱（那些数据是按小端存的），代价太大。 */
-    tft_instance.pushColors((uint16_t*)(void*)&color_p->full, w * h, true);
-    tft_instance.endWrite();
+     * 所以每个像素都要字节交换。想省掉这一步就得开 LV_COLOR_16_SWAP=1，
+     * 但那会让 main_png.c 里已生成的图标颜色错乱（那些数据是按小端存的），
+     * 代价太大。 */
+    drivers::panel_st7789::push_area(area->x1, area->y1, (int)w, (int)h, color_p, true);
     perf::spi_end();
     lv_disp_flush_ready(disp);
 }
 
 static void touchpad_read_cb(lv_indev_drv_t*, lv_indev_data_t* data) {
-    TouchInfos tp = touch.GetTouchInfo();
-    if (!tp.touching) {
-        data->state = LV_INDEV_STATE_REL;
-    } else {
-        data->state = LV_INDEV_STATE_PR;
-        // CST816T 原始坐标系是原生竖屏 240(x) x 320(y)，屏幕 rotation=1 后为横屏 320x240。
-        // 实测校准（点四角 + 中心得到）：
-        //   左上 (226,23)  右上 (224,275)
-        //   左下 (4,40)    右下 (18,278)   中心 (117,129)
-        // 结论：屏 X ← 原始 Y（正向），屏 Y ← 原始 X（反向）。
-        data->point.x = tp.y;
-        data->point.y = SCREEN_H - tp.x;
+    drivers::touch_cst816t::Point p = drivers::touch_cst816t::read();
+    data->state = p.pressed ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
+    if (p.pressed) {
+        data->point.x = p.x;
+        data->point.y = p.y;
     }
 }
 
-static void keypad_read_cb(lv_indev_drv_t* indev_drv, lv_indev_data_t* data) {
+/**
+ * 按键 → LVGL 键码。
+ *
+ * 这里是"边沿检测 + 蜂鸣 + 长短按"三件事的落点，都是 LVGL 输入语义而非硬件语义；
+ * 硬件层的去抖与长按计时在 drivers::keys 里。
+ */
+static void keypad_read_cb(lv_indev_drv_t*, lv_indev_data_t* data) {
     static uint32_t last_key = 0;
-    static uint32_t push_start_time = 0;
-    static bool push_pressed = false;
-    static uint8_t last_state = 0; // 上一轮键状态，用于边沿检测
-    static bool long_sent = false; // 长按是否已触发
+    static uint8_t  last_state = 0;   // 上一轮键状态，用于边沿检测
+
+    /* 长按用自定义事件码而不是 LV_EVENT_LONG_PRESSED：
+     * 后者对触摸屏也生效，会让「长按屏幕」被误判为返回。 */
+    bool fired_long = false;
+    drivers::keys::Key k = drivers::keys::scan(millis());
+    if (drivers::keys::long_pressed()) fired_long = true;
+
     uint8_t key_state = 0;
+    if (k == drivers::keys::Key::RIGHT)  key_state = 1;
+    if (k == drivers::keys::Key::LEFT)   key_state = 2;
+    if (k == drivers::keys::Key::PUSH)   key_state = 3;
+
+    /* 只在边沿发键码：按住不放时若每帧都发 LV_KEY_NEXT/PREV，
+     * 列表会飞滚、蜂鸣器也会长响（原实现的真实故障）。 */
+    bool edge = (key_state != last_state);
+    last_state = key_state;
+
     uint32_t act_key = 0;
-
-    if (digitalRead(pins::KEY_RIGHT) == LOW) {
-        key_state = 1;
-    } else if (digitalRead(pins::KEY_LEFT) == LOW) {
-        key_state = 2;
-    } else if (digitalRead(pins::KEY_PUSH) == LOW) {
-        if (!push_pressed) {
-            push_pressed = true;
-            push_start_time = millis();
+    switch (key_state) {
+    case 1:
+        if (edge) { act_key = LV_KEY_NEXT; last_key = act_key; buzzer::beep(pins::BEEP_MS); }
+        else       act_key = last_key;
+        break;
+    case 2:
+        if (edge) { act_key = LV_KEY_PREV; last_key = act_key; buzzer::beep(pins::BEEP_MS); }
+        else       act_key = last_key;
+        break;
+    case 3:
+        if (edge) {
+            buzzer::beep(pins::BEEP_MS);
+            act_key = LV_KEY_ENTER;
+            last_key = act_key;
+        } else {
+            act_key = last_key;
         }
-        key_state = 3;
-    } else {
-        key_state = 0;
-        push_pressed = false;
+        break;
+    default:
+        break;
     }
 
-    if (key_state != 0) {
-        data->state = LV_INDEV_STATE_PR;
-
-        // 只在“按下的那一刻”发键值与短鸣，避免按住期间每帧重复触发
-        // （原实现会连发 LV_KEY_NEXT/PREV 并每帧 beep，表现为列表飞滚+蜂鸣器长响）
-        bool edge = (key_state != last_state);
-        last_state = key_state;
-
-        switch (key_state) {
-        case 1:
-            if (edge) { act_key = LV_KEY_NEXT; last_key = act_key; buzzer::beep(pins::BEEP_MS); }
-            else       act_key = last_key;
-            break;
-        case 2:
-            if (edge) { act_key = LV_KEY_PREV; last_key = act_key; buzzer::beep(pins::BEEP_MS); }
-            else       act_key = last_key;
-            break;
-        case 3:
-            if (edge) {
-                buzzer::beep(pins::BEEP_MS);
-                act_key = LV_KEY_ENTER;
-                last_key = act_key;
-            } else if (!long_sent && millis() - push_start_time >= pins::LONG_PRESS_MS) {
-                // 长按只触发一次
-                long_sent = true;
-                lv_event_send(lv_scr_act(), LV_EVENT_LONG_PRESSED, NULL);
-            } else {
-                act_key = last_key;
-            }
-            break;
-        }
-    } else {
-        data->state = LV_INDEV_STATE_REL;
-        last_state = 0;
-        long_sent = false;
+    if (fired_long) {
+        lv_event_send(lv_scr_act(), EXLINK_EVENT_BACK_LONGPRESS, NULL);
     }
+
     data->key = last_key;
+    data->state = key_state ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
 }
 
 // 1ms 心跳：直接在中断里推进 LVGL 时基。
@@ -134,18 +118,9 @@ static void IRAM_ATTR onLvglTick() { lv_tick_inc(1); }
 void init() {
     Serial.begin(115200);
 
-    // 三向按键必须开内部上拉。按键是接地式接法，重构时漏掉了这三行，
-    // 引脚浮空 → digitalRead 随机读到 LOW → 被当作“一直按住”，
-    // 表现为列表不停滚动、蜂鸣器跟着一直响。
-    pinMode(pins::KEY_RIGHT, INPUT_PULLUP);
-    pinMode(pins::KEY_LEFT,  INPUT_PULLUP);
-    pinMode(pins::KEY_PUSH,  INPUT_PULLUP);
-
-    tft_instance.init();
-    // 面板为 ST7789 320x240，rotation 1 才是物理正确的横屏方向
-    // （rotation 3 会上下颠倒）。方向统一由这里负责，LVGL 侧不再叠加。
-    tft_instance.setRotation(1);
-    touch.begin();
+    drivers::keys::init();
+    drivers::panel_st7789::init();
+    drivers::touch_cst816t::init();
 
     lv_init();
     lv_disp_draw_buf_init(&draw_buf, buf, NULL, SCREEN_W * kDrawBufLines);
@@ -156,7 +131,7 @@ void init() {
     disp_drv.ver_res = SCREEN_H;
     disp_drv.flush_cb = disp_flush_cb;
     disp_drv.draw_buf = &draw_buf;
-    // 方向由 tft.setRotation() 统一负责，LVGL 侧不再叠加软件旋转，
+    // 方向由 panel 的 setRotation() 统一负责，LVGL 侧不再叠加软件旋转，
     // 否则会与硬件旋转重复（原 ILI9341 配置遗留的 ROT_180）。
     disp_drv.sw_rotate = 0;
     disp_drv.rotated = LV_DISP_ROT_NONE;

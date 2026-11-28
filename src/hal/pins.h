@@ -36,6 +36,10 @@ constexpr int ADC_PIN_B = 4;
 constexpr int INA_SDA = 18;
 constexpr int INA_SCL = 21;
 
+// I2C SCAN 界面用的独立总线（板侧排针，接外部器件）
+constexpr int I2C_SCAN_SDA = 7;
+constexpr int I2C_SCAN_SCL = 6;
+
 // 其它
 constexpr int LED_PIN = 1;
 

@@ -29,6 +29,16 @@ bool sim_pump();          /* 处理一次 SDL 事件与一帧呈现；返回 fal
 void sim_set_touch(int x, int y, bool down);
 void sim_push_key(Key k); /* 注入一次按键（供脚本 / 自测用） */
 void sim_screenshot(const char* path);
+
+/**
+ * 累计「flush 到屏幕的像素数」与清零。
+ *
+ * 用来量"一次操作到底重绘了多少像素"：LVGL 只在脏区绘制，静态界面应为 0；
+ * 一旦某个对象整块失效（例如面板被滚动），这个数会立刻跳到面板面积量级。
+ * 真机上它直接换算成 SPI 时间（40MHz、16bpp = 0.4μs/像素）。
+ */
+uint64_t sim_flushed_px();
+void     sim_reset_flushed_px();
 void sim_set_scale(int scale);
 int  sim_scale();
 

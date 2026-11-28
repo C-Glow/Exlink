@@ -173,7 +173,7 @@ INA226 是**协议级**模型，不是假数据：库的探测流程是「写 RE
 | `src/main.cpp` 的 setup/loop | `sim_main.cpp` 同序启动、同序分发 |
 | `src/hal/display.cpp`（TFT_eSPI + CST816T） | `shim/hal_display_sdl.cpp`（SDL 纹理 + 鼠标） |
 | `lv_disp_drv_t` 注册、1ms tick | 相同，tick 由帧间隔喂入 |
-| `AppManager` / 所有 App / `ui_common` | **原样编译，零改动** |
+| `AppManager` / 所有 App / `ui` | **原样编译，零改动** |
 | ESP32 LEDC / PCNT / BLE / Wire | `shim/` 下的模型 |
 
 绘制缓冲分成两份（`g_draw_buf_mem` 40 行 + `g_fb` 全屏），
@@ -223,18 +223,18 @@ bash sim/sdl/verify.sh
    两份对象互不相干 → 回调里 `area_` 等成员永远是 nullptr → 点 I2C SCAN 的 SCAN 直接段错误。
    已改为工厂函数统一走 `instance()`。
 
-2. **26px 返回顶栏把内容全压住**（`src/app/app_manager.cpp` / `src/ui/ui_common.cpp`）
+2. **26px 返回顶栏把内容全压住**（`src/app/app_manager.cpp` / `src/ui/ui.cpp`）
    重构时新加了一条 26px 高的顶栏，但所有 App 的内容坐标（y=5 / 10 / 20）都是按
    「无顶栏」排的（原固件本来就没有顶栏，返回靠向右滑动 + 长按 PUSH）。
    结果顶栏盖住标题、读数和按钮。
    已按你的选择**去掉可视化返回按钮与顶栏**，回到原固件的手势返回。
 
-3. **底部 ROW1 徽章超出屏幕 30px**（`src/ui/ui_common.cpp`）
+3. **底部 ROW1 徽章超出屏幕 30px**（`src/ui/ui.cpp`）
    原固件的底部徽章是 50x35（205+35=240 正好贴底），重构时被并进 `pinBadge()`
    统一成了 21x65 → 205+65=270，直接掉出屏幕。
    已把徽章尺寸参数化：`kBadgeFlat`(50x35) 给底部行，`kBadgeTall`(21x65) 给引脚图。
 
-4. **徽章两行文字上下颠倒并互相压住**（`src/ui/ui_common.cpp`）
+4. **徽章两行文字上下颠倒并互相压住**（`src/ui/ui.cpp`）
    根因是 `lv_obj_create` 的默认样式带约 10px 上下 padding + 1px border，
    35px 高的徽章**内容区算成 -30**，于是 `LV_ALIGN_TOP_MID / BOTTOM_MID`
    参照了错误的内容区，两行文字位置颠倒。

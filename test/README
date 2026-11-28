@@ -1,3 +1,11 @@
+历史遗留，不参与构建。
+
+本目录是 2024-08 旧固件（IIC扫描.cpp / main.cpp）的残留，PlatformIO 的
+test_dir 默认指向它，但 pio run 不会编译这里的内容。
+现在唯一可执行的自检是 sim/sdl/verify.sh（PC 仿真器上跑完整的界面与交互链路）。
+保留是为了不丢旧代码的 I2C 扫描实现；删掉前先确认没有参考价值。
+
+-----
 
 This directory is intended for PlatformIO Test Runner and project tests.
 

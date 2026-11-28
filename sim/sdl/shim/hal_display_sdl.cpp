@@ -10,6 +10,7 @@
 
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "sim_hw.h"
@@ -32,6 +33,9 @@ lv_color_t g_fb[SCREEN_W * SCREEN_H];
 /* 脏标记：LVGL 真正重绘过才需要把帧缓冲传进 GPU 纹理。
  * 静态界面（无动画、无输入）时整帧可以跳过 150KB 的上传。 */
 bool g_screenDirty = false;
+
+/* 累计重绘像素：verify.sh 用它断言"这次交互没有引发整块重绘" */
+uint64_t g_flushedPx = 0;
 
 /* 是否跳过事件等待（无人值守跑帧时用：既要尽快出帧，又不能空转烧 CPU） */
 bool g_skipEventWait = false;
@@ -261,10 +265,48 @@ void flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
     }
 
     g_screenDirty = true; /* 通知外层：这一帧画面变了，需要上传纹理 */
+    g_flushedPx += (uint64_t)w * (uint64_t)h;
+    if (getenv("EXLINK_FLUSH_TRACE")) {
+        printf("[flush] t=%u %dx%d area=(%d,%d)-(%d,%d)\n", (unsigned)lv_tick_get(), w, h, area->x1, area->y1, area->x2, area->y2);
+    }
     lv_disp_flush_ready(drv);
 }
 
+/* ---- 滑动脚本 ----
+ * 一次滑动 = 按下 → 若干次移动 → 松开。
+ *
+ * 推进放在 touch_read_cb 里，而不是每帧推进一次：
+ * LVGL 的 indev 读取周期是 8ms，而一帧是 16ms，所以一帧内 read_cb 会被调用两次。
+ * 如果每帧只更新一次触摸位置，第二次读取拿到的 vect 为 0，
+ * LVGL 的 indev_gesture() 会把 gesture_sum 清零（0 小于 gesture_min_velocity），
+ * 导致手势永远攒不到 gesture_limit，向右滑动被当成普通点击。
+ * 真机不会这样——CST816T 每次采样都读到手指的新位置。
+ * 所以这里与真机对齐：每次 read_cb 推进一次。 */
+struct SwipeState {
+    int  fromX, fromY, toX, toY, steps;
+    int  step;
+    bool active;
+};
+static SwipeState g_swipe{};
+
+static void swipe_advance() {
+    if (!g_swipe.active) return;
+    int t = g_swipe.step;
+    if (t >= g_swipe.steps) {
+        g_touchX    = g_swipe.toX;
+        g_touchY    = g_swipe.toY;
+        g_touchDown = false;
+        g_swipe.active = false;
+        return;
+    }
+    g_touchX    = g_swipe.fromX + (g_swipe.toX - g_swipe.fromX) * t / g_swipe.steps;
+    g_touchY    = g_swipe.fromY + (g_swipe.toY - g_swipe.fromY) * t / g_swipe.steps;
+    g_touchDown = true;
+    g_swipe.step++;
+}
+
 void touch_read_cb(lv_indev_drv_t*, lv_indev_data_t* data) {
+    swipe_advance();  /* 手指每次被采样都前进一小步（与真机一致） */
     data->point.x = (lv_coord_t)g_touchX;
     data->point.y = (lv_coord_t)g_touchY;
     data->state   = g_touchDown ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
@@ -375,16 +417,6 @@ void sim_set_touch(int x, int y, bool down) {
     push_touch(g_touchX, g_touchY, down);
 }
 
-/* 一次滑动由多次调用组成：按下 → 若干次移动 → 松开。
- * LVGL 8 的 indev 每次 read_cb 只能报告一个点，
- * 所以这里把滑动拆成 steps 帧，由调用方每帧调一次推进。 */
-struct SwipeState {
-    int  fromX, fromY, toX, toY, steps;
-    int  step;
-    bool active;
-};
-static SwipeState g_swipe{};
-
 void sim_swipe_begin(int fromX, int fromY, int toX, int toY, int steps) {
     g_swipe = SwipeState{fromX, fromY, toX, toY, steps, 0, true};
     /* 第一步：按下起点 */
@@ -393,19 +425,9 @@ void sim_swipe_begin(int fromX, int fromY, int toX, int toY, int steps) {
 }
 
 bool sim_swipe_step() {
-    if (!g_swipe.active) return false;
-    int t = g_swipe.step;
-    if (t >= g_swipe.steps) {
-        /* 最后一步：到达终点并松开 */
-        sim_set_touch(g_swipe.toX, g_swipe.toY, false);
-        g_swipe.active = false;
-        return true;
-    }
-    int x = g_swipe.fromX + (g_swipe.toX - g_swipe.fromX) * t / g_swipe.steps;
-    int y = g_swipe.fromY + (g_swipe.toY - g_swipe.fromY) * t / g_swipe.steps;
-    sim_set_touch(x, y, true);
-    g_swipe.step++;
-    return true;
+    /* 推进已经移到 touch_read_cb 里（每次 LVGL 采样前进一小步）。
+     * 这里只报告滑动是否还在进行，供调用方判断脚本状态。 */
+    return g_swipe.active;
 }
 
 void sim_swipe_right(int fromX, int fromY, int toX, int toY, int steps) {
@@ -572,6 +594,9 @@ bool sim_pump() {
 
     return true;
 }
+
+uint64_t sim_flushed_px() { return g_flushedPx; }
+void sim_reset_flushed_px() { g_flushedPx = 0; }
 
 } // namespace display
 } // namespace hal

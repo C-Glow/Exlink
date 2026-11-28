@@ -1,0 +1,100 @@
+#include "wireless_app.h"
+
+#include <Arduino.h>
+
+#include "services/ble_uart.h"
+#include "services/serial_router.h"
+#include "ui/ui.h"
+
+using ui::pin_badge;
+using ui::PinBadge;
+using ui::row_hint;
+
+// ============================================================
+// BLE 无线串口 App（原 wirelessuart_init / BluetoothSerial_task）
+// BLE 服务本体在 services::ble_uart（常驻），本 App 只做配置 UI
+// ============================================================
+namespace {
+
+class WirelessApp : public App {
+public:
+    const char* name() const override { return "BLE UART"; }
+
+    void onEnter() override {
+        lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
+
+        PinBadge badges[3] = {
+            {"1", "GND", 0x696969},
+            {"12", "RX", 0xFFA500},
+            {"13", "TX", 0xFFA500},
+        };
+        pin_badge(lv_scr_act(), 26, 205, badges[0], ui::kBadgeFlat);
+        pin_badge(lv_scr_act(), 76, 205, badges[1], ui::kBadgeFlat);
+        pin_badge(lv_scr_act(), 126, 205, badges[2], ui::kBadgeFlat);
+        row_hint(lv_scr_act(), "#FFD700 ROW1#", 200, 210);
+
+        lv_obj_t* title = lv_label_create(lv_scr_act());
+        lv_obj_set_style_text_color(title, lv_color_hex(0x1E90FF), 0);
+        lv_label_set_text(title, LV_SYMBOL_BLUETOOTH "BLE");
+        lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
+        lv_obj_set_pos(title, 26, 32);
+
+        lv_obj_t* baudLbl = lv_label_create(lv_scr_act());
+        lv_label_set_text(baudLbl, "#00FFFF baudRate#");
+        lv_obj_set_style_text_font(baudLbl, &lv_font_montserrat_18, 0);
+        lv_obj_set_pos(baudLbl, 190, 5);
+        lv_label_set_recolor(baudLbl, true);
+
+        baudList_ = lv_dropdown_create(lv_scr_act());
+        lv_obj_set_size(baudList_, 105, 40);
+        lv_obj_set_pos(baudList_, 190, 30);
+        lv_dropdown_set_options(baudList_,
+            "1200\n2400\n4800\n9600\n19200\n43000\n76800\n115200\n128000\n230400\n256000\n460800\n921600");
+        lv_dropdown_set_selected(baudList_, 7);
+        lv_obj_add_event_cb(baudList_, baudChanged_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+        area_ = lv_textarea_create(lv_scr_act());
+        lv_obj_set_size(area_, 269, 120);
+        lv_obj_set_pos(area_, 26, 75);
+        lv_textarea_set_placeholder_text(area_, "Use '\\n' as the end of the usart information");
+
+        /* 服务收到的数据 → 显示。sink 是裸函数指针，run 里对端可能已被销毁，
+         * 所以 onExit 必须置空 —— 漏了就是回到上一页后往已释放的 textarea 里写。 */
+        services::ble_uart().set_text_sink(sink_cb);
+
+        /* 桥接优先：BLE 连着手机时它要独占 UART，UART 工具界面会被拒。
+         * claim 成功才把消费权拿过来，避免两个界面都以为自己在收数据。 */
+        services::serial_router_claim(services::SerialConsumer::BleBridge);
+    }
+
+    void onExit() override {
+        services::ble_uart().set_text_sink(nullptr);
+        services::serial_router_release(services::SerialConsumer::BleBridge);
+    }
+
+private:
+public:
+    /* 单例访问：工厂函数 wirelessapp_app() 也走这里，保证 onEnter 与事件回调操作的是同一个对象 */
+    static WirelessApp& instance() { static WirelessApp app; return app; }
+
+private:
+
+    static void sink_cb(const char* text) {
+        lv_textarea_add_text(instance().area_, text);
+        lv_textarea_add_text(instance().area_, "\n");
+    }
+
+    static void baudChanged_cb(lv_event_t* e) { // 下拉框直接驱动服务
+        lv_obj_t* dd = lv_event_get_target(e);
+        char buf[12];
+        lv_dropdown_get_selected_str(dd, buf, sizeof(buf));
+        services::ble_uart().set_baud((uint32_t)atol(buf));
+    }
+
+    lv_obj_t* area_ = nullptr;
+    lv_obj_t* baudList_ = nullptr;
+};
+
+} // namespace
+
+App& wireless_app() { return WirelessApp::instance(); }

@@ -45,6 +45,53 @@ bool load(const char* name) {
         swipe(20, 20, 120, 280, 120, 14);
         return true;
     }
+    if (!strcmp(name, "home-swipe")) {
+        /* 进子页面 → 滑回主菜单 → 再滑一次。
+         * 第二轮滑动落在主菜单上，必须留在主菜单：
+         * pop() 恢复主菜单时若忘了重新给控件加 EVENT_BUBBLE，
+         * 手势冒不到屏幕，抬手会补发 CLICKED → 又点进一个 app。 */
+        g_steps.push_back({20, 158, 121, true});
+        g_steps.push_back({23, 158, 121, false});
+        g_swipes.push_back({40, 20, 120, 280, 120, 14});   /* 回主菜单 */
+        g_swipes.push_back({80, 20, 120, 280, 120, 14});   /* 主菜单上再滑 */
+        return true;
+    }
+    if (!strcmp(name, "home-drag")) {
+        /* 在主菜单网格上纵向拖动两次（旧布局这里会滚动面板）。
+         * 面板一旦被滚动，LVGL 会让整块 280x236 失效 → 每次拖动都重绘 66k 像素，
+         * 40MHz SPI 上单帧 26ms，手感就是"黏"。verify.sh 用这次运行的
+         * flushed_px 断言压住这条回归：网格必须一屏放下、面板不可滚动。 */
+        g_swipes.push_back({20, 120, 190, 120, 30, 10});
+        g_swipes.push_back({50, 120, 30, 120, 190, 10});
+        return true;
+    }
+    if (!strcmp(name, "cycle")) {
+        /* 反复「进子页面 → 滑回主菜单」3 轮，验证：
+         *   - 每次进出不会在屏幕上重复挂事件回调（scr_cbs 应恒为 2）
+         *   - 返回后不会残留按压状态导致自动又进入 */
+        for (int i = 0; i < 3; i++) {
+            int base = 20 + i * 40;
+            g_steps.push_back({base, 158, 121, true});      /* 点 I2C SCAN 格子 */
+            g_steps.push_back({base + 3, 158, 121, false});
+            g_swipes.push_back({base + 20, 20, 120, 280, 120, 10});
+        }
+        return true;
+    }
+    if (!strcmp(name, "hold-touch")) {
+        /* 在子界面长按屏幕 30 帧（约 480ms > 400ms 长按阈值），
+         * 用来验证「触摸长按不会误触发返回」。
+         * 之前 LV_EVENT_LONG_PRESSED 对触摸同样生效，长按屏幕会 pop，
+         * 松手时主菜单又被点一次 → 表现为「退出又进来」。 */
+        g_steps.push_back({20, 160, 120, true});
+        g_steps.push_back({50, 160, 120, false});
+        return true;
+    }
+    if (!strcmp(name, "hold-then-tap")) {
+        /* 长按屏幕后松手，什么都不该发生（不能退出，也不能跳转） */
+        g_steps.push_back({20, 160, 120, true});
+        g_steps.push_back({50, 160, 120, false});
+        return true;
+    }
     if (!strcmp(name, "ble-tx")) {
         /* 无线串口界面：模拟手机写入一行数据（走 BLECharacteristicCallbacks::onWrite） */
         tap(30, 200, 40);

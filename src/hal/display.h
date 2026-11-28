@@ -1,16 +1,15 @@
 #pragma once
 #include <Arduino.h>
 #include <lvgl.h>
-#include <TFT_eSPI.h>
 
 /**
- * 显示/触摸/按键 HAL。
- * 拥有 TFT_eSPI 实例与 LVGL 驱动注册；对外只暴露 init() 与按键扫描。
+ * 显示 HAL：只做 LVGL 驱动注册与回调翻译。
+ *
+ * 面板、触摸、按键的实现分别住在 drivers/panel_st7789、touch_cst816t、keys；
+ * 这一层回答的是"LVGL 要什么"，不回答"硬件怎么点"。换屏只动 driver。
  */
 namespace hal {
 namespace display {
-
-TFT_eSPI& tft();
 
 void init();          // TFT + LVGL disp/indev 注册 + 1ms tick 定时器
 

@@ -117,39 +117,40 @@ LVGL_OBJS=$(find "$OBJ" -name 'lib_lvgl_*.o' | wc -l)
 echo "      LVGL 目标文件：$LVGL_OBJS"
 
 # ---------------- [2/4] 工程真实源码 ----------------
-echo "[2/4] 编译工程源码（App / Service / HAL / UI，均为真实文件）..."
-SRC_LIST=(
-  "$ROOT/src/main_png.c"
-  "$ROOT/src/ui/ui_common.cpp"
-  "$ROOT/src/hal/buzzer.cpp"
-  "$ROOT/src/hal/adc_stream.cpp"
-  "$ROOT/src/app/app_manager.cpp"
-  "$ROOT/src/app/apps/home_app.cpp"
-  "$ROOT/src/app/apps/pinmap_app.cpp"
-  "$ROOT/src/app/apps/power_app.cpp"
-  "$ROOT/src/app/apps/tool_apps.cpp"
-  "$ROOT/src/app/services/ina_service.cpp"
-  "$ROOT/src/app/services/ble_uart_service.cpp"
-  # 第三方库（PIO 的 lib/ 目录同样参与构建，这里显式列出）
-  "$ROOT/lib/INA-master/src/INA.cpp"
+echo "[2/4] 编译工程源码（自动发现 src/**）..."
+# 自动发现：新增/搬动源文件不再需要改这个脚本。
+# sort 让编译顺序稳定，否则 find 的输出顺序随文件系统变化，diff 与增量构建不可复现。
+# 三个文件在仿真里由替身接管，必须排除，否则会与 shim 重复定义符号：
+#   src/main.cpp         -> sim/sdl/sim_main.cpp（同序启动流程 + 命令行/自动驾驶）
+#   src/hal/display.cpp  -> sim/sdl/shim/hal_display_sdl.cpp（SDL3 窗口/触摸）
+#   src/hal/perf.cpp     -> 无对应替身：仿真器自带计时（hal_display_sdl.cpp:149）
+#   panel_st7789.cpp / touch_cst816t.cpp -> 面板与触摸芯片在 PC 上不存在，
+#                        由 hal_display_sdl.cpp 整层替身接管，连编译都不该进来
+# 排除项按后缀匹配文件名，目录搬动不影响。新增替身时在这里登记。
+SIM_REPLACED=(main.cpp display.cpp perf.cpp panel_st7789.cpp touch_cst816t.cpp)
+
+SRC_LIST=()
+while IFS= read -r -d '' f; do
+  base="${f##*/}"
+  skip=0
+  for ex in "${SIM_REPLACED[@]}"; do
+    if [ "$base" = "$ex" ]; then skip=1; break; fi
+  done
+  [ "$skip" = 0 ] && SRC_LIST+=("$f")
+done < <(
+  find "$ROOT/src" -type f \( -name '*.cpp' -o -name '*.c' \) -print0 | sort -z
 )
+# 第三方库不参与目录发现：它不是工程 src/，也不保证其全部源文件都可独立编译
+SRC_LIST+=("$ROOT/lib/INA-master/src/INA.cpp")
 for s in "${SRC_LIST[@]}"; do
   compile_one "$s" "${CXXFLAGS[@]}"
 done
 
 # ---------------- [3/4] 仿真层 ----------------
 echo "[3/4] 编译仿真层（硬件替身 + SDL 显示后端 + 入口）..."
-SHIM_LIST=(
-  "$HERE/shim/sim_hw.cpp"
-  "$HERE/shim/sim_ledc.cpp"
-  "$HERE/shim/sim_serial.cpp"
-  "$HERE/shim/shim_wire.cpp"
-  "$HERE/shim/sim_devices.cpp"
-  "$HERE/shim/sim_pcnt.cpp"
-  "$HERE/shim/sim_autopilot.cpp"
-  "$HERE/shim/layout_check.cpp"
-  "$HERE/shim/hal_display_sdl.cpp"
-  "$HERE/sim_main.cpp"
+SHIM_LIST=()
+while IFS= read -r -d '' f; do SHIM_LIST+=("$f"); done < <(
+  find "$HERE/shim" "$HERE/sim_main.cpp" -maxdepth 2 -type f \( -name '*.cpp' -o -name '*.c' \) -print0 | sort -z
 )
 for s in "${SHIM_LIST[@]}"; do
   compile_one "$s" "${CXXFLAGS[@]}"
