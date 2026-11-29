@@ -4,6 +4,7 @@
 #include "driver/pcnt.h"
 
 #include "hal/pins.h"
+#include "hal/log.h"
 
 namespace drivers {
 namespace pulse_counter {
@@ -24,8 +25,9 @@ bool start() {
         .unit           = kUnit,
         .channel        = PCNT_CHANNEL_0,
     };
-    pcnt_unit_config(&cfg);
+    const int err = pcnt_unit_config(&cfg);
     pcnt_counter_clear(kUnit);
+    if (err != 0) hal::log::warn("PCNT", "unit_config err=%d", err);
     return true;
 }
 

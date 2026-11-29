@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "drivers/ble_link.h"
+#include "hal/log.h"
 #include "hal/serial.h"
 
 namespace services {
@@ -16,6 +17,10 @@ domain::SpscRing g_ring(g_ring_buf, kRingCap);
 
 char g_line[96];
 
+/* C3 回调里不能打日志（UART 写可能阻塞协议栈），只累计丢弃的字节数，
+ * 由 tick() 限频上报。单写者、单读者，偶发丢增量只会让统计偏少。 */
+volatile uint32_t g_dropped = 0;
+
 } // namespace
 
 BleUart& ble_uart() {
@@ -25,21 +30,25 @@ BleUart& ble_uart() {
 
 void BleUart::begin() {
     hal::serial::begin(baud_);
-    drivers::ble_link::init("Exlink");
+    const bool ble_ok = drivers::ble_link::init("Exlink");
+    if (!ble_ok) hal::log::error("BLE", "ble_link init failed, bridge disabled");
     drivers::ble_link::set_rx_sink(&BleUart::on_rx);
-    Serial.println("BLE UART service started");
+    if (ble_ok) hal::log::info("UART", "BLE UART service started, baud=%lu", static_cast<unsigned long>(baud_));
 }
 
 /* C3 上下文：只入队。绝不在这里 Serial.write —— 串口写一次可能要等 FIFO，
  * 把 BLE 协议栈拖住会连带丢包甚至断连。 */
 void BleUart::on_rx(const uint8_t* data, size_t len) {
-    g_ring.push(data, (uint32_t)len);
+    if (!g_ring.push(data, (uint32_t)len)) {
+        g_dropped += (uint32_t)len;
+    }
 }
 
 void BleUart::set_baud(uint32_t baud) {
     if (baud == baud_) return;
     hal::serial::begin(baud);
     baud_ = baud;
+    hal::log::info("UART", "baud=%lu", static_cast<unsigned long>(baud_));
 }
 
 void BleUart::tick(uint32_t now_ms) {
@@ -48,14 +57,25 @@ void BleUart::tick(uint32_t now_ms) {
     bool now_connected = false;
     if (drivers::ble_link::take_connection_event(&now_connected)) {
         connected_ = now_connected;
-        if (!connected_) reconnect_at_ms_ = now_ms + 500;   // 原来这里是 delay(500)
+        if (connected_) {
+            hal::log::info("BLE", "central connected");
+        } else {
+            reconnect_at_ms_ = now_ms + 500;   // 原来这里是 delay(500)
+            hal::log::info("BLE", "central disconnected");
+        }
     }
 
     /* 断连后延迟重广播：立刻重开会撞上手机侧还在拆连接。 */
     if (!connected_ && reconnect_at_ms_ != 0 && now_ms >= reconnect_at_ms_) {
         reconnect_at_ms_ = 0;
         drivers::ble_link::start_advertising();
-        Serial.println("start advertising");
+        hal::log::debug("BLE", "re-advertising");
+    }
+
+    if (g_dropped != 0) {
+        const uint32_t dropped = g_dropped;
+        g_dropped = 0;
+        hal::log::warn("BLE", "rx ring full, dropped %lu bytes", static_cast<unsigned long>(dropped));
     }
 
     pump_rx_to_serial();

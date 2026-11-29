@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "domain/units.h"
+#include "hal/log.h"
 #include "hal/pins.h"
 
 namespace drivers {
@@ -28,13 +29,19 @@ bool start(uint32_t freq_hz, uint8_t duty_pct) {
         stop();
         return true;
     }
-    if (freq_hz > kMaxFreqHz || duty_pct > 100) return false;    // 越界值不落到外设
+    if (freq_hz > kMaxFreqHz || duty_pct > 100) {                // 越界值不落到外设
+        hal::log::warn("PWM", "reject freq=%lu duty=%u max=%lu", static_cast<unsigned long>(freq_hz),
+                       static_cast<unsigned>(duty_pct), static_cast<unsigned long>(kMaxFreqHz));
+        return false;
+    }
     if (freq_hz == g_freq && duty_pct == g_duty) return true;   // 参数没变，不碰外设
 
     ledcAttachChannel(hal::pins::PWM_PIN, freq_hz, hal::pins::PWM_RES, hal::pins::PWM_CH);
     ledcWriteChannel(hal::pins::PWM_CH, raw_duty(duty_pct));
     g_freq = freq_hz;
     g_duty = duty_pct;
+    hal::log::info("PWM", "start %lu Hz, %u%%", static_cast<unsigned long>(freq_hz),
+                   static_cast<unsigned>(duty_pct));
     return true;
 }
 

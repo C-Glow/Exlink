@@ -6,6 +6,8 @@
 #include <BLEDevice.h>
 #include <BLEServer.h>
 
+#include "hal/log.h"
+
 namespace drivers {
 namespace ble_link {
 namespace {
@@ -53,11 +55,17 @@ bool init(const char* device_name) {
     BLEDevice::init(device_name ? device_name : "Exlink");
     Impl& d = impl();
     d.server = BLEDevice::createServer();
-    if (!d.server) return false;
+    if (!d.server) {
+        hal::log::error("BLE", "createServer failed");
+        return false;
+    }
     d.server->setCallbacks(&d);
 
     BLEService* svc = d.server->createService(kServiceUuid);
-    if (!svc) return false;
+    if (!svc) {
+        hal::log::error("BLE", "createService failed");
+        return false;
+    }
 
     d.tx = svc->createCharacteristic(kTxUuid, BLECharacteristic::PROPERTY_NOTIFY);
     d.tx->addDescriptor(new BLE2902());
@@ -66,6 +74,7 @@ bool init(const char* device_name) {
 
     svc->start();
     d.server->getAdvertising()->start();
+    hal::log::info("BLE", "nus up as \"%s\", advertising", device_name ? device_name : "Exlink");
     return true;
 }
 

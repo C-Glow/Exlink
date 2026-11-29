@@ -6,6 +6,7 @@
 #include "domain/units.h"
 #include "hal/pins.h"
 #include "hal/adc_stream.h"
+#include "hal/log.h"
 #include "ui/ui.h"
 
 using ui::pin_badge;
@@ -45,6 +46,9 @@ public:
          * 原来每帧 64 次 analogRead() ≈ 4.8ms，吃掉 60fps 预算的 29%；
          * 现在每帧只采 16 次 ≈ 1.2ms，数据进缓冲后由 onLoop 非阻塞取用。 */
         hal::adc::start(hal::pins::ADC_PIN_B, kSampleHz);
+        /* 采样率与引脚是波形不对时的第一嫌疑人，进界面就记一条。 */
+        hal::log::info("DSO", "adc start %lu Hz, pin=%d", static_cast<unsigned long>(kSampleHz),
+                       static_cast<int>(hal::pins::ADC_PIN_B));
 
         chart_ = lv_chart_create(lv_scr_act());
         lv_obj_set_size(chart_, 269, 165);

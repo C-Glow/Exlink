@@ -7,6 +7,7 @@
 #include "drivers/gpio_out.h"
 #include "services/ina.h"  // B4b 后改 services/ina_service.h
 #include "hal/display.h"
+#include "hal/log.h"
 #include "hal/pins.h"
 #include "ui/ui.h"
 using ui::pin_badge;
@@ -22,6 +23,8 @@ public:
     void onEnter() override {
         lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
         drivers::gpio_out::power_set(false);
+        /* 进界面会主动关输出，用户看到 0V 时日志里得有对应记录，否则像"自己掉电了"。 */
+        hal::log::info("PWR", "enter, output off");
         services::ina().set_sampling(true);
 
         /* 数值 / 单位标签的行距必须 >= 字号 28 的行高(30px)，否则
@@ -161,13 +164,15 @@ private:
      * 原来预设直接写器件、不更新 potValue_，点过 5V 预设再按 + 写出的
      * 是 0x11 而不是 0x2D —— 电位器输出与界面认知错位。 */
     static void powerCb(lv_event_t*) { // 电源键：开/关输出（原 poweronbtn_event_cb）
-        drivers::gpio_out::power_set(!drivers::gpio_out::power_get());
+        const bool on = !drivers::gpio_out::power_get();
+        drivers::gpio_out::power_set(on);
+        hal::log::info("PWR", "output %s", on ? "on" : "off");
     }
     static void vupCb(lv_event_t*)   { instance().digipotDec(); }
     static void vdownCb(lv_event_t*) { instance().digipotInc(); }
-    static void v11Cb(lv_event_t*)   { drivers::digipot::write(0x10); } // 11V 预设
-    static void v5Cb(lv_event_t*)    { drivers::digipot::write(0x2C); } // 5V 预设
-    static void v3Cb(lv_event_t*)    { drivers::digipot::write(0x56); } // 3V3 预设
+    static void v11Cb(lv_event_t*)   { drivers::digipot::write(0x10); hal::log::info("PWR", "preset 11V"); } // 11V 预设
+    static void v5Cb(lv_event_t*)    { drivers::digipot::write(0x2C); hal::log::info("PWR", "preset 5V"); }  // 5V 预设
+    static void v3Cb(lv_event_t*)    { drivers::digipot::write(0x56); hal::log::info("PWR", "preset 3V3"); } // 3V3 预设
 
     void digipotDec() {
         uint8_t v = drivers::digipot::value();

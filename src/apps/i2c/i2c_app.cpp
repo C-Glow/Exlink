@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "drivers/i2c_scanner.h"
+#include "hal/log.h"
 #include "ui/ui.h"
 
 using ui::pin_badge;
@@ -71,6 +72,7 @@ private:
     void scan() { // 原 i2cscan_task 主体，改为同步执行
         lv_textarea_add_text(area_, "Scanning...\n");
         int found = 0;
+        int unknown = 0;
         for (uint8_t addr = 1; addr < 127; addr++) {
             drivers::i2c_scanner::begin();
             uint8_t error = 0;
@@ -83,6 +85,7 @@ private:
                 lv_textarea_add_text(area_, buf);
                 found++;
             } else if (error == 4) {
+                unknown++;
                 lv_textarea_add_text(area_, "Unknown error at address 0x");
                 if (addr < 16) lv_textarea_add_text(area_, "0");
                 snprintf(buf, sizeof(buf), "%X\n", addr);
@@ -90,6 +93,7 @@ private:
             }
         }
         lv_textarea_add_text(area_, found == 0 ? "No I2C devices found" : "done\n");
+        hal::log::info("I2C", "scan done: %d found, %d unknown", found, unknown);
     }
 
     lv_obj_t* area_ = nullptr;

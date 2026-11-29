@@ -6,6 +6,7 @@
 #include "app/app_manager.h"
 #include "app/catalog.h"
 #include "assets/icons.h" // 图片资源声明
+#include "hal/log.h"
 
 namespace shell {
 namespace boot {
@@ -91,6 +92,8 @@ namespace {
         // 被触发，表现为一直停在开机页。改用一次性 lv_timer 更可靠。
         lv_timer_t* gate = lv_timer_create([](lv_timer_t* t) {
             lv_timer_del(t);
+            hal::log::info("BOOT", "animation done at %lu ms",
+                           static_cast<unsigned long>(millis()));
             AppManager::instance().start(AppId::Home);
     #if defined(EXLINK_START_DSO)
             /* 仅用于性能实测：直接进示波器界面（有持续刷新的最重场景），

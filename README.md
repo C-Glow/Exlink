@@ -100,7 +100,7 @@ src/
 ├── domain/              纯计算层（单位、INA 换算、频率、格式化、菜单几何、SPSC 环、2048）
 ├── services/            有状态服务（ina、ble_uart、serial_router）
 ├── drivers/             器件驱动（ST7789、CST816T、MCP4017、INA、PCNT、LEDC、BLE、按键）
-├── hal/                 板级抽象（i2c_bus、serial、adc_stream、display、buzzer、perf、pins）
+├── hal/                 板级抽象（i2c_bus、serial、log、adc_stream、display、buzzer、perf、pins）
 ├── ui/                  共用 UI 组件
 └── assets/              图标与图片资源
 
@@ -114,6 +114,30 @@ tools/check_layers.py    分层依赖检查
 docs/                    架构方案、重构记录、性能优化
 lib/                     第三方源码（LVGL、INA 等）
 ```
+
+---
+
+## 日志
+
+统一走 `src/hal/log.{h,cpp}`，源码里不再直接 `Serial.print`：
+
+```cpp
+#include "hal/log.h"
+
+hal::log::info("INA", "ready");                     // 状态变化
+hal::log::warn("POT", "write failed, err=%u", e);   // 异常但已降级/重试
+hal::log::error("BLE", "createServer failed");      // 功能不可用
+hal::log::debug("NAV", "back to %s", name);         // 细节追踪，默认不输出
+```
+
+- 格式：`[<开机毫秒>][I][TAG] 正文`，等级为 `E/W/I/D`，TAG 是模块名（BOOT / DISP / I2C / KEYS / TOUCH / POT / PWM / PCNT / BLE / INA / UART / NAV / PWR）。
+- 默认级别 Info。编译期 `-DEXLINK_LOG_LEVEL=0..3` 改默认值，运行期 `hal::log::set_level()`；低于当前级别的调用直接返回，不格式化也不占串口。
+- 开机横幅记录编译时间、复位原因、heap/PSRAM 余量：确认烧的是哪一版固件、上一次为什么重启，都从这几行看。
+- 单条硬上限 100 字节（含换行），超长截断而不分片；整行在栈上拼好后一次写出，避免多任务下两行字节互相穿插。
+- 禁止在 ISR 和 BLE 回调（NimBLE 任务）里调用 —— 底层是阻塞式 UART 写；接收侧丢弃计数在 `ble_uart` 的 tick 里限频上报。
+- `hal/perf` 的 `[perf] ...` 输出保持原格式，不被日志模块接管（格式被 `perf.h` 与本文档引用）。
+- 日志与 UART 工具、BLE 桥共用 UART0：工具占用串口期间日志仍会插进数据流。需要干净透传时把级别降到 Error。
+- 仿真器把输出槽接到控制台（`hal::log::set_sink`）—— 仿真里的 UART0 属于「固件噪声」，不接槽的话日志会随 `--quiet` 一起消失，自检就断言不到启动链路。
 
 ---
 

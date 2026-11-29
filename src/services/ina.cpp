@@ -9,11 +9,16 @@
 #include "domain/fmt.h"
 #include "domain/ina_convert.h"
 #include "hal/i2c_bus.h"
+#include "hal/log.h"
 
 namespace services {
 namespace {
 
 INA_Class g_ina;
+/* 未接线时 probe() 每 3s 跑一次，只在首次失败时提醒，避免串口被重试刷满。 */
+bool g_absent_logged = false;
+/* 首次拿到有效读数打印一次实测值：链路是否真的通，看这三个数比看"ready"实在。 */
+bool g_first_read_logged = false;
 
 } // namespace
 
@@ -41,11 +46,16 @@ bool Ina::probe() {
             dev_ = i;
             configure(dev_);
             sample_.valid = true;
-            Serial.println("INA226 ready");
+            g_absent_logged = false;
+            hal::log::info("INA", "INA226 ready");
             return true;
         }
     }
     sample_.valid = false;
+    if (!g_absent_logged) {
+        hal::log::warn("INA", "INA226 not found, retry every 3s");
+        g_absent_logged = true;
+    }
     return false;
 }
 
@@ -76,6 +86,15 @@ void Ina::read_once(uint32_t now_ms) {
     raw.shunt_ua = (int64_t)g_ina.getBusMicroAmps(dev_) / 5;
 
     sample_ = domain::convert(raw, now_ms, sample_.stamp_ms, sample_.charge_mah);
+
+    if (!g_first_read_logged && sample_.valid) {
+        g_first_read_logged = true;
+        char volts[12], amps[12], watts[12];
+        domain::format_volts(volts, sizeof(volts), sample_.volts);
+        domain::format_amps(amps, sizeof(amps), sample_.amps);
+        domain::format_watts(watts, sizeof(watts), sample_.watts);
+        hal::log::info("INA", "first read %sV %sA %sW", volts, amps, watts);
+    }
 }
 
 } // namespace services

@@ -38,7 +38,17 @@
 #include "sim_hw.h"
 #include "assets/icons.h"
 #include "hal/i2c_bus.h"
+#include "hal/log.h"
 #include "shell/wiring.h"
+
+/* 固件日志默认写 UART0，仿真里 UART0 是「固件噪声」，会随 --quiet 一起消失。
+ * 把输出槽接到控制台：自检脚本要在 boot.log 里断言启动链路。 */
+static void fw_log_sink(const char* line, size_t len) {
+    if (!line || len == 0) return;
+    fwrite(line, 1, len, stdout);
+    fflush(stdout);
+}
+
 
 
 
@@ -346,6 +356,7 @@ int main(int argc, char** argv) {
     parse_args(argc, argv);
     sim::config_from_env();
     sim::log_set_quiet(g_opt.quiet);
+    hal::log::set_sink(&fw_log_sink);
 
     /* ---- 与固件 setup() 对齐 ---- */
     /* 快进模式要在 display::init() 之前设好：init 里要据此决定是否开 vsync */

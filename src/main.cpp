@@ -3,17 +3,64 @@
  * 业务在 src/apps/，硬件抽象在 src/hal/ 与 src/drivers/，外壳只做组合。
  */
 #include <Arduino.h>
+#include <esp_system.h>
+
 #include "hal/display.h"
 #include "hal/buzzer.h"
 #include "hal/i2c_bus.h"
+#include "hal/log.h"
 #include "hal/perf.h"
 #include "app/app_manager.h"
 #include "shell/boot.h"
 #include "shell/wiring.h"
 
+namespace {
+
+/* 现场最先要看的就是"为什么重启"：看门狗、掉电、软复位必须一眼分得清，
+ * 否则一个反复重启的板子只能靠猜。 */
+const char* reset_reason_name(esp_reset_reason_t r) {
+    switch (r) {
+    case ESP_RST_POWERON:
+        return "power-on";
+    case ESP_RST_EXT:
+        return "external";
+    case ESP_RST_SW:
+        return "software";
+    case ESP_RST_PANIC:
+        return "panic";
+    case ESP_RST_INT_WDT:
+        return "int-wdt";
+    case ESP_RST_TASK_WDT:
+        return "task-wdt";
+    case ESP_RST_WDT:
+        return "wdt";
+    case ESP_RST_DEEPSLEEP:
+        return "deepsleep";
+    case ESP_RST_BROWNOUT:
+        return "brownout";
+    case ESP_RST_SDIO:
+        return "sdio";
+    default:
+        return "other";
+    }
+}
+
+} // namespace
+
 void setup() {
     Serial.begin(115200);
-    Serial.println("[BOOT] Exlink starting");
+
+    /* 启动横幅：编译时间用于确认烧的是哪一版固件（没有版本号宏，构建戳最直接），
+     * 复位原因与内存余量是现场排障最先要问的三件事。 */
+    hal::log::info("BOOT", "Exlink starting, build %s %s", __DATE__, __TIME__);
+    const esp_reset_reason_t rst = esp_reset_reason();
+    hal::log::info("BOOT", "reset reason: %s (%d)", reset_reason_name(rst), static_cast<int>(rst));
+    hal::log::info("BOOT", "heap free=%luKB min=%luKB",
+                   static_cast<unsigned long>(ESP.getFreeHeap() / 1024),
+                   static_cast<unsigned long>(ESP.getMinFreeHeap() / 1024));
+    hal::log::info("BOOT", "psram free=%luKB total=%luKB",
+                   static_cast<unsigned long>(ESP.getFreePsram() / 1024),
+                   static_cast<unsigned long>(ESP.getPsramSize() / 1024));
 
     /* 性能监测：默认关闭。排查实机卡顿时定义 EXLINK_PERF，
      * 或运行时在串口发 'P'，每 2 秒打印帧率与分段耗时。 */
@@ -24,12 +71,13 @@ void setup() {
     hal::i2c_bus::ensure();     // 触摸与 INA 共用，必须在 display 之前
     hal::buzzer::init();
     hal::display::init();
+    hal::log::info("BOOT", "hal ready at %lu ms", static_cast<unsigned long>(millis()));
 
     // 先把开机动画推上屏幕，避免后台服务初始化影响显示
     shell::boot::run();
     shell::wiring::init_services();
 
-    Serial.println("[BOOT] setup done");
+    hal::log::info("BOOT", "setup done at %lu ms", static_cast<unsigned long>(millis()));
 }
 
 void loop() {

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "hal/pins.h"
+#include "hal/log.h"
 
 namespace drivers {
 namespace keys {
@@ -21,6 +22,7 @@ void init() {
     pinMode(hal::pins::KEY_RIGHT, INPUT_PULLUP);
     pinMode(hal::pins::KEY_LEFT, INPUT_PULLUP);
     pinMode(hal::pins::KEY_PUSH, INPUT_PULLUP);
+    hal::log::info("KEYS", "init, pull-up on 3 keys");
 }
 
 Key scan(uint32_t now_ms) {

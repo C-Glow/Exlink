@@ -8,6 +8,7 @@
 #include "drivers/panel_st7789.h"
 #include "drivers/touch_cst816t.h"
 #include "hal/input_events.h"  // EXLINK_EVENT_BACK_LONGPRESS（长按 PUSH 返回的事件码）
+#include "log.h"
 #include "pins.h"
 #include "perf.h"
 
@@ -118,6 +119,7 @@ static void IRAM_ATTR onLvglTick() { lv_tick_inc(1); }
 void init() {
     Serial.begin(115200);
 
+    log::info("DISP", "panel/touch/keys init");
     drivers::keys::init();
     drivers::panel_st7789::init();
     drivers::touch_cst816t::init();
@@ -153,6 +155,12 @@ void init() {
     static hw_timer_t* tickTimer = timerBegin(1000000);
     timerAttachInterrupt(tickTimer, &onLvglTick);
     timerAlarm(tickTimer, 1000, true, 0);
+
+    log::info("DISP", "lvgl %ux%u draw buf %d lines", static_cast<unsigned>(SCREEN_W),
+              static_cast<unsigned>(SCREEN_H), kDrawBufLines);
+    /* LVGL 版本一起记下来：8.2 与 8.3 的 API/行为差异踩过坑，日志里有版本才追得动。 */
+    log::info("DISP", "init done, lvgl v%d.%d.%d", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
+              LVGL_VERSION_PATCH);
 }
 
 Key readKey() {

@@ -1,6 +1,8 @@
 #include "app_manager.h"
 #include "ui/ui.h"
 
+#include "hal/log.h"
+
 namespace {
 
 /* 递归给整棵控件树加 EVENT_BUBBLE。
@@ -43,7 +45,10 @@ const char* AppManager::current_name() const {
  * 所有"进入某个 App"的路径都收敛到这里，避免 push/start 各写一遍注入逻辑。 */
 void AppManager::enter(AppId id) {
     const AppEntry* e = catalog_find(id);
-    if (!e || !e->factory) return;
+    if (!e || !e->factory) {
+        hal::log::error("NAV", "unknown app id=%u", static_cast<unsigned>(id));
+        return;
+    }
     App* app = &e->factory();
 
     app->set_context(&ctx_);
@@ -51,6 +56,7 @@ void AppManager::enter(AppId id) {
     lv_obj_clean(lv_scr_act());
     app->onEnter();
     enableSwipeBack();
+    hal::log::info("NAV", "enter %s, depth=%d", current_name(), depth_);
 }
 
 void AppManager::start(AppId home) {
@@ -63,7 +69,10 @@ void AppManager::start(AppId home) {
 }
 
 void AppManager::push(AppId id) {
-    if (depth_ >= kMaxDepth) return;   // 栈满：静默忽略，不覆盖栈底
+    if (depth_ >= kMaxDepth) {   // 栈满：静默忽略，不覆盖栈底
+        hal::log::warn("NAV", "stack full (%d), drop id=%u", kMaxDepth, static_cast<unsigned>(id));
+        return;
+    }
     if (depth_) stack_[depth_ - 1]->onExit();   // 暂停前一个（界面随 clean 消失）
     enter(id);
 }
@@ -166,6 +175,7 @@ void AppManager::pop() {
      * 漏了这一步，pop 回主菜单后整屏格子都没有 EVENT_BUBBLE，
      * 手势冒不到屏幕 → 抬手补发 CLICKED → 又点进一个 app。 */
     enableSwipeBack();
+    hal::log::info("NAV", "back to %s, depth=%d", current_name(), depth_);
 }
 
 void AppManager::loop(uint32_t now_ms) {

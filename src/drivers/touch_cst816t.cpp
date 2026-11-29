@@ -3,6 +3,7 @@
 #include <CST816T.h>
 
 #include "hal/pins.h"
+#include "hal/log.h"
 
 namespace drivers {
 namespace touch_cst816t {
@@ -19,6 +20,7 @@ constexpr int kScreenH = 240;
 
 bool init() {
     g_touch.begin();
+    hal::log::info("TOUCH", "cst816t begin");
     return true;
 }
 
