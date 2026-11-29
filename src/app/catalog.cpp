@@ -11,6 +11,7 @@
 #include "apps/dso/dso_app.h"
 #include "apps/freq/freq_app.h"
 #include "apps/wireless/wireless_app.h"
+#include "apps/game2048/game2048_app.h"
 #include "assets/icons.h"  // 图片资源声明（images.c 定义）
 
 // 主表顺序 = 旧 app_registry::apps[] 顺序（home / pinmap / power / pwm / i2c /
@@ -27,6 +28,7 @@ const AppEntry kAppCatalog[] = {
     {AppId::Dso,      &dso_app,      "Simple DSO", "Simple DSO",   &DSO_png,          6},
     {AppId::Freq,     &freq_app,     "FRE Count",  "FRE Count",    &FREcounter_png,   8},
     {AppId::Wireless, &wireless_app, "BLE UART",   "BLE UART",     &wireless_png,     7},
+    {AppId::Game2048, &game2048_app, "2048",       "2048",         &game2048_png,    10},
 };
 const int kAppCatalogCount = (int)(sizeof(kAppCatalog) / sizeof(kAppCatalog[0]));
 

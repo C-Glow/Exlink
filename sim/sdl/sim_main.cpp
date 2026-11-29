@@ -252,11 +252,11 @@ void dump_menu() {
 
 /* ============================== 快捷键 ============================== */
 
-/* 数字键 1..8 的落点：按 kAppCatalog 顺序（第 0 项是 Home）。
+/* 数字键 1..9 的落点：按 kAppCatalog 顺序（第 0 项是 Home）。
  * 越界防护收在这一个函数里，键盘路径和 --digit-at 测试路径共用同一份判定，
  * 避免出现「测的路径和跑的路径不是同一段代码」。 */
 void enter_app_by_digit(int i) {
-    /* 注册表第 0 项是 Home，数字键 1..8 落在这张表的下标 i+1 上。
+    /* 注册表第 0 项是 Home，数字键 1..9 落在这张表的下标 i+1 上。
      * 上界取 kAppCatalogCount（由表自身 sizeof 算出），加 App 时不必改这里。 */
     if (i < 0 || i + 1 >= kAppCatalogCount) {
         sim::log_line("[sim] digit %d out of range (apps=%d)", i + 1, kAppCatalogCount);
@@ -328,11 +328,11 @@ void handle_hotkeys(bool* quit) {
 
     if (pressed(SDL_SCANCODE_P)) dump_layout();
 
-    /* 数字键 1..8：直接进对应 App。顺序按 kAppCatalog：第 0 项是 Home，跳过它。 */
-    constexpr int kDigits = 8;
+    /* 数字键 1..9：直接进对应 App。顺序按 kAppCatalog：第 0 项是 Home，跳过它。 */
+    constexpr int kDigits = 9;
     const SDL_Scancode digits[kDigits] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3,
                                           SDL_SCANCODE_4, SDL_SCANCODE_5, SDL_SCANCODE_6,
-                                          SDL_SCANCODE_7, SDL_SCANCODE_8};
+                                          SDL_SCANCODE_7, SDL_SCANCODE_8, SDL_SCANCODE_9};
     for (int i = 0; i < kDigits; i++) {
         if (pressed(digits[i])) enter_app_by_digit(i);
     }

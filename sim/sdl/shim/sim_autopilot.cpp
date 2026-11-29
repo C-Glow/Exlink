@@ -109,6 +109,33 @@ bool load(const char* name) {
         press(65, 2); /* 按下 → 进入当前焦点项 */
         return true;
     }
+    if (!strcmp(name, "game2048-back")) {
+        /* 2048 界面：点右侧 BACK 退出（棋盘占满左侧，没有空白可以右滑）。 */
+        tap(38, 252, 173);   /* BACK (220,160 64x26) */
+        return true;
+    }
+    if (!strcmp(name, "game2048")) {
+        /* 2048 界面：点 NEW 重开，再在棋盘上滑两轮 ← ↓ → ↑。
+         * 棋盘是唯一的手势区（frame 59,33 202x202），滑动要落在格子内；
+         * 连滑两轮是为了让"有效移动 → 生成新块"累积到肉眼可断言的程度。 */
+        tap(20, 252, 150);   /* NEW (220,136 64x28) */
+        /* 起点 → 终点，跨 60px / 8 帧 = 每帧 7.5px，第一帧 7.5<8 不触发，
+         * 第二帧 15px 越过 kSwipeMin，正好走一步。 */
+        const int swipes[4][4] = {
+            {124, 110, 64, 110},    /* ← */
+            {124, 110, 124, 170},   /* ↓ */
+            {124, 110, 184, 110},   /* → */
+            {124, 110, 124, 50},    /* ↑ */
+        };
+        int f = 36;
+        for (int round = 0; round < 2; round++) {
+            for (int i = 0; i < 4; i++) {
+                swipe(f, swipes[i][0], swipes[i][1], swipes[i][2], swipes[i][3], 8);
+                f += 20;   // 8 帧滑完 + 余量，别让两次 swipe 抢同一个 tick
+            }
+        }
+        return true;
+    }
     if (!strcmp(name, "power-presets")) {
         /* 功率计界面：依次点 11V / 5V / 3V3 预设 */
         tap(20, 176, 22);

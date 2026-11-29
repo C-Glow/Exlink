@@ -76,15 +76,15 @@ fi
 echo "[界面]"
 shot home 100 || true
 
-for app in "PIN MAP" "DC POWER" "PWM OUT" "UART" "I2C SCAN" "Simple DSO" "FRE Count" "BLE UART"; do
+for app in "PIN MAP" "DC POWER" "PWM OUT" "UART" "I2C SCAN" "Simple DSO" "FRE Count" "BLE UART" "2048"; do
   slug=$(echo "$app" | tr ' ' '_' | tr -d '.')
   shot "app_$slug" 110 -- --app "$app" || true
 done
 
-# 数字键 1..8 的落点：逐个按，检查进的是 app_registry 里对应的那个 App。
+# 数字键 1..9 的落点：逐个按，检查进的是 app_registry 里对应的那个 App。
 # 这条盯的是 apps[i + 1] 的边界 —— 上界写死就为越界读栈上的杂指针，
 # 表现是偶尔进错 App 或直接崩，headless 下不报错的那种。
-DIGIT_NAMES=("Pin Map" "DC POWER" "PWM OUT" "I2C SCAN" "UART" "Simple DSO" "FRE Count" "BLE UART")
+DIGIT_NAMES=("Pin Map" "DC POWER" "PWM OUT" "I2C SCAN" "UART" "Simple DSO" "FRE Count" "BLE UART" "2048")
 digit_bad=""
 for i in "${!DIGIT_NAMES[@]}"; do
   d=$((i + 1))
@@ -94,17 +94,17 @@ for i in "${!DIGIT_NAMES[@]}"; do
   [ "$got" = "$want" ] || digit_bad="$digit_bad ${d}:want[$want]got[$got]"
 done
 if [ -z "$digit_bad" ]; then
-  pass "数字键 1-8 映射正确（apps[i+1] 不越界）"
+  pass "数字键 1-9 映射正确（apps[i+1] 不越界）"
 else
   fail "数字键映射" "$digit_bad"
 fi
 
-# 第 9 个数字键没有对应 App：必须安全退出，不能读 apps[9]。
-timeout 90 "$APP" --fast --frames 12 --digit-at 6 --digit 9 --quiet   >"$SHOTS/digit_oob.log" 2>&1
+# 第 10 个数字键没有对应 App：必须安全退出，不能读 apps[10]。
+timeout 90 "$APP" --fast --frames 12 --digit-at 6 --digit 10 --quiet   >"$SHOTS/digit_oob.log" 2>&1
 if [ $? -eq 0 ] && grep -q "out of range" "$SHOTS/digit_oob.log"; then
-  pass "数字键 9 越界被拦（不崩溃）"
+  pass "数字键 10 越界被拦（不崩溃）"
 else
-  fail "数字键 9 越界" "未打印 out of range 或非零退出"
+  fail "数字键 10 越界" "未打印 out of range 或非零退出"
 fi
 
 # ---------------- 交互链路 ----------------
@@ -178,14 +178,14 @@ else
   pass "子界面没有返回顶栏（内容不被遮）"
 fi
 
-# 主菜单 10 格全部来自 catalog（旧 home_app 自带 kMenu/kTargets 两张表，
+# 主菜单 11 格全部来自 catalog（旧 home_app 自带 kMenu/kTargets 两张表，
 # 加 App 时容易只改一处）。这里打印的是主菜单真正渲染的合并视图：
-# 槽位必须 0..9 连续，两个别名入口（Voltmeter/Device）必须仍指向原 App。
+# 槽位必须 0..10 连续，两个别名入口（Voltmeter/Device）必须仍指向原 App。
 timeout 90 "$APP" --fast --frames 20 --dump-menu --quiet >"$SHOTS/menu.log" 2>&1
 MENU_COUNT=$(grep -oE '\[menu\] count=[0-9]+' "$SHOTS/menu.log" | grep -oE '[0-9]+')
 MENU_ROWS=$(grep -cE '^\[menu\] slot=' "$SHOTS/menu.log")
-if [ "${MENU_COUNT:-0}" -eq 10 ] && [ "${MENU_ROWS:-0}" -eq 10 ]    && grep -q 'slot=5 label=Voltmeter target=DC POWER' "$SHOTS/menu.log"    && grep -q 'slot=9 label=Device target=Pin Map' "$SHOTS/menu.log"    && grep -q 'slot=3 label=UART target=UART' "$SHOTS/menu.log"    && grep -q 'slot=4 label=I2C SCAN target=I2C SCAN' "$SHOTS/menu.log"; then
-  pass "主菜单 10 格与 catalog 一致（含两个别名入口）"
+if [ "${MENU_COUNT:-0}" -eq 11 ] && [ "${MENU_ROWS:-0}" -eq 11 ]    && grep -q 'slot=5 label=Voltmeter target=DC POWER' "$SHOTS/menu.log"    && grep -q 'slot=9 label=Device target=Pin Map' "$SHOTS/menu.log"    && grep -q 'slot=3 label=UART target=UART' "$SHOTS/menu.log"    && grep -q 'slot=4 label=I2C SCAN target=I2C SCAN' "$SHOTS/menu.log"    && grep -q 'slot=10 label=2048 target=2048' "$SHOTS/menu.log"; then
+  pass "主菜单 11 格与 catalog 一致（含两个别名入口）"
 else
   fail "主菜单与 catalog 不一致" "count=${MENU_COUNT:-空} rows=${MENU_ROWS:-空}"
 fi
@@ -239,6 +239,25 @@ else
   fail "电源预设按钮" "没有 0x2C 写入"
 fi
 
+# 2048：手表式操作，全部输入是棋盘上的滑动手势（frame 59,33 202x202）。
+# 起始 2 块，点 NEW 后连滑两轮 ←↓→↑ 必须把块数堆上去；盘面种子取自 millis()，
+# 所以这里只断言"块数增长 + 状态栏文案合法"，具体合并/计分规则由 host 单测钉死。
+timeout 90 "$APP" --fast --app "2048" --autopilot game2048 --frames 200 --dump 198 --quiet   >"$SHOTS/g2048.log" 2>&1
+TILES=$(grep -cE 'size=42x26 text="[0-9]+"' "$SHOTS/g2048.log")
+if [ "${TILES:-0}" -ge 4 ]    && grep -qE 'text="(SWIPE|2048!|NO MOVES)"' "$SHOTS/g2048.log"    && grep -q 'text="NEW"' "$SHOTS/g2048.log"    && grep -q 'text="BACK"' "$SHOTS/g2048.log"; then
+  pass "2048 滑动驱动盘面（滑完 ${TILES} 块，HUD 有 NEW/BACK）"
+else
+  fail "2048 滑动" "块数=${TILES:-空}"
+fi
+
+# 2048 的显式返回：棋盘占满左侧后没有空白可右滑，必须靠 HUD 的 BACK。
+timeout 90 "$APP" --fast --app "2048" --autopilot game2048-back --frames 80 --dump 70 --quiet   >"$SHOTS/g2048_back.log" 2>&1
+if grep -q "atHome=1 current=HOME" "$SHOTS/g2048_back.log"; then
+  pass "2048 点 BACK 回到主菜单"
+else
+  fail "2048 BACK 返回" "$(grep -o 'atHome=[0-9] current=[A-Za-z0-9 ]*' "$SHOTS/g2048_back.log" | tail -1)"
+fi
+
 # 导航栈上限：连 push 超过 kMaxDepth 次必须被钳住（kMaxDepth=4），
 # 不钳就是越界写 stack_[]。用 --push 而不是手势，因为手势每次 pop 要等松手。
 timeout 90 "$APP" --fast --app "HOME" --push-at 20 --push-times 8 --frames 60 --dump 55 --quiet   >"$SHOTS/depth.log" 2>&1
@@ -252,7 +271,7 @@ fi
 # ---------------- 数值断言（读截图里的像素太脆，这里读日志/控件树） ----------------
 # ---------------- 布局检查 ----------------
 echo "[布局]"
-for app in "HOME" "PIN MAP" "DC POWER" "PWM OUT" "UART" "I2C SCAN" "Simple DSO" "FRE Count" "BLE UART"; do
+for app in "HOME" "PIN MAP" "DC POWER" "PWM OUT" "UART" "I2C SCAN" "Simple DSO" "FRE Count" "BLE UART" "2048"; do
   slug=$(echo "$app" | tr ' ' '_' | tr -d '.')
   timeout 90 "$APP" --fast --app "$app" --frames 40 --layout 30 --quiet >"$SHOTS/layout_$slug.log" 2>&1
   line=$(grep -oE '越界 [0-9]+, 重叠 [0-9]+' "$SHOTS/layout_$slug.log" | tail -1)
