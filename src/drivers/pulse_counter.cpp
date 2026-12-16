@@ -31,8 +31,7 @@ bool start() {
     return true;
 }
 
-/* 读+清零必须成对：分开两次调用会给窗口之间留下未清的计数值，
- * 下一次读数就把它算进新窗口，频率读数偏高。 */
+// 读取与清零必须成对，避免残留计数计入下一个采样窗口。
 uint16_t read_and_reset() {
     int16_t count = 0;
     pcnt_get_counter_value(kUnit, &count);

@@ -11,9 +11,6 @@ using ui::pin_badge;
 using ui::PinBadge;
 using ui::row_hint;
 
-// ============================================================
-// 频率计 App（原 FREcount_init / FREcount_task / FREcount_flag）
-// ============================================================
 namespace {
 
 constexpr long kFreqIntervalMs = 125;   // 采样窗口：125ms 内计数 ×8 = 每秒脉冲数
@@ -48,24 +45,20 @@ public:
         lv_label_set_recolor(hz, true);
 
         drivers::pulse_counter::start();
-        lastReadMs_ = 0;   // 让第一帧立即出读数
+        lastReadMs_ = 0;   // 0 表示尚未对齐窗口起点
     }
 
     void onExit() override {
         drivers::pulse_counter::stop();   // 离开界面停止计数
     }
 
-    void onLoop(uint32_t now_ms) override { // 原 FREcount_task flag==2 分支
-        /* 首次进入时 now_ms 是开机以来的毫秒数，不能直接当窗口起点，
-         * 否则第一次读数的窗口会是从开机算起的一大段，计数却只有开机后
-         * 刚 start() 的那一小段 → 读数偏低。先对齐基准再开始计时。 */
+    void onLoop(uint32_t now_ms) override {
+        // 首次进入先对齐窗口起点，否则会把开机以来的时间当作采样窗口导致读数偏低。
         if (lastReadMs_ == 0) { lastReadMs_ = now_ms; return; }
         const uint32_t win = now_ms - lastReadMs_;
         if (win < kFreqIntervalMs) return;
 
-        /* 换算用「实测窗口」而不是固定 125ms：主循环按帧推进，
-         * 实际间隔通常是 125ms 的整数倍帧（仿真下 8×16ms = 128ms），
-         * 拿固定值换算会系统性偏高 2~5%。 */
+        // 按实测窗口换算；主循环按帧推进，实际间隔偏离 125ms 固定值会引入系统误差。
         char buf[16];
         snprintf(buf, sizeof(buf), "%u",
                  (unsigned)domain::pulses_to_hz(drivers::pulse_counter::read_and_reset(), win));
@@ -75,7 +68,7 @@ public:
 
 private:
 public:
-    /* 单例访问：工厂函数 freqapp_app() 也走这里，保证 onEnter 与事件回调操作的是同一个对象 */
+    // 单例访问：onEnter 与事件回调操作同一个对象。
     static FreqApp& instance() { static FreqApp app; return app; }
 
     lv_obj_t* freqLbl_ = nullptr;

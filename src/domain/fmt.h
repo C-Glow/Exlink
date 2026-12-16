@@ -2,19 +2,41 @@
 #include <cstddef>
 
 /**
- * 数值 → 展示文本。
+ * @file fmt.h
+ * @brief 数值到展示文本的格式化函数。
  *
- * 现状格式化在 ina_service 里做（`v > 10 ? "%0.2f" : "%0.3f"`），于是"显示几位
- * 小数"这条 UI 决策落在服务层。搬到 domain 后服务只产出数值，App 决定怎么显示。
- *
- * 一律不用 %f 之外的浮点格式化扩展（newlib 的 %f 已经够重，别再加 %e）。
+ * 显示精度由本模块统一决定，服务层只产出数值。
+ * 仅使用 newlib 的 %f，不引入 %e 等更重的浮点格式。
  */
 namespace domain {
 
-/** >10 用 2 位小数（11.05V 这种量级不需要第三位），否则 3 位。 */
+/**
+ * @brief 格式化电压：绝对值大于 10 时保留 2 位小数，否则 3 位。
+ * @param out 输出缓冲区。
+ * @param cap 缓冲区容量（字节）。
+ * @param v 电压（V）。
+ */
 void format_volts(char* out, size_t cap, float v);
+/**
+ * @brief 格式化电流：绝对值大于 10 时保留 2 位小数，否则 3 位。
+ * @param out 输出缓冲区。
+ * @param cap 缓冲区容量（字节）。
+ * @param a 电流（A）。
+ */
 void format_amps(char* out, size_t cap, float a);
+/**
+ * @brief 格式化功率：绝对值大于 10 时保留 2 位小数，否则 3 位。
+ * @param out 输出缓冲区。
+ * @param cap 缓冲区容量（字节）。
+ * @param w 功率（W）。
+ */
 void format_watts(char* out, size_t cap, float w);
+/**
+ * @brief 格式化电荷量，固定保留 3 位小数。
+ * @param out 输出缓冲区。
+ * @param cap 缓冲区容量（字节）。
+ * @param mah 电荷量（mAh）。
+ */
 void format_mah(char* out, size_t cap, float mah);
 
 } // namespace domain

@@ -2,7 +2,7 @@
 
 namespace ui {
 
-/** 字号索引 → LVGL 字体指针 */
+// 字号索引到 LVGL 字体的映射，未知字号回退到 16 号。
 static const lv_font_t* font_of(int size) {
     switch (size) {
     case 10: return &lv_font_montserrat_10;
@@ -52,17 +52,12 @@ void pin_badge(lv_obj_t* parent, int x, int y, const PinBadge& badge, const Badg
     lv_obj_set_style_radius(rect, 5, LV_PART_MAIN);
     lv_obj_set_style_bg_color(rect, lv_color_hex(badge.color), LV_PART_MAIN);
 
-    /* 必须清掉默认 padding / border！
-     * lv_obj_create 的默认样式带约 10px 的上下 padding 和 1px border，
-     * 35px 高的徽章内容区会算成负数（实测 -30），
-     * 于是 LV_ALIGN_TOP_MID / BOTTOM_MID 参照的是错误的内容区，
-     * 两行文字上下颠倒并互相压住。
-     * 清零后内容区 = 35px：TOP_MID 落在 y=2，BOTTOM_MID 落在 y=35-18=17，正好不重叠。 */
+    // lv_obj_create 默认带约 10px 内边距与 1px 边框，会使 35px 高徽章的内容区
+    // 变成负数，导致 TOP_MID/BOTTOM_MID 对齐错位；清零后内容区等于徽章高度。
     lv_obj_set_style_pad_all(rect, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(rect, 0, LV_PART_MAIN);
 
-    /* 两行文字分别贴上/下沿。行高之和必须小于徽章高度，否则两行会互相压住
-     * （50x35 的扁徽章配 12 号 + 16 号字刚好 15+18=33，留 2px 余量）。 */
+    // 两行分别贴上/下沿，行高之和须小于徽章高度，否则会相互压住。
     if (badge.top && badge.top[0]) {
         lv_obj_t* topLbl = lv_label_create(rect);
         lv_label_set_text(topLbl, badge.top);

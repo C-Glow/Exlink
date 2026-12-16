@@ -1,3 +1,7 @@
+/**
+ * @file test_ina_convert.cpp
+ * @brief INA226 采样换算与电荷累计单测。
+ */
 #include "check.h"
 #include "domain/ina_convert.h"
 
@@ -6,8 +10,7 @@ void test_ina_convert() {
     raw.bus_mv   = 5000;      // 5V
     raw.shunt_ua = 1000000;   // 1A
 
-    // U03：累计电荷必须按真实 dt 走 —— 原来每 100ms 直接加电流值，
-    // 采样间隔一改就全错，这条把"和时间成正比"钉住。
+    // U03：累计电荷必须按真实 dt 计算，与采样间隔成正比。
     const auto a = domain::convert(raw, 1000, 900, 0.0f);    // dt = 100ms
     const auto b = domain::convert(raw, 1000, 800, 0.0f);    // dt = 200ms
     CHECK_NEAR(b.charge_mah / a.charge_mah, 2.0, 0.01);

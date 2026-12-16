@@ -9,16 +9,14 @@
 namespace services {
 namespace {
 
-/* 256 字节够一帧 BLE 写入（默认 MTU 下 20 字节/包，攒一小批也不会溢出）。
- * 放静态区而不是堆：这块在 C3 里被写，堆分配本身要加锁，反而不合适。 */
+// 放在静态区而非堆：缓冲由 C3 写入，堆分配需要加锁；256 字节足够一帧 BLE 写入。
 constexpr uint32_t kRingCap = 256;
 uint8_t g_ring_buf[kRingCap];
 domain::SpscRing g_ring(g_ring_buf, kRingCap);
 
 char g_line[96];
 
-/* C3 回调里不能打日志（UART 写可能阻塞协议栈），只累计丢弃的字节数，
- * 由 tick() 限频上报。单写者、单读者，偶发丢增量只会让统计偏少。 */
+// C3 回调里不能打日志（UART 写可能阻塞协议栈），只累计丢弃字节数，由 tick() 限频上报。
 volatile uint32_t g_dropped = 0;
 
 } // namespace
@@ -36,8 +34,7 @@ void BleUart::begin() {
     if (ble_ok) hal::log::info("UART", "BLE UART service started, baud=%lu", static_cast<unsigned long>(baud_));
 }
 
-/* C3 上下文：只入队。绝不在这里 Serial.write —— 串口写一次可能要等 FIFO，
- * 把 BLE 协议栈拖住会连带丢包甚至断连。 */
+// C3 上下文：只入队。直接 Serial.write 可能阻塞并拖垮 BLE 协议栈。
 void BleUart::on_rx(const uint8_t* data, size_t len) {
     if (!g_ring.push(data, (uint32_t)len)) {
         g_dropped += (uint32_t)len;
@@ -52,20 +49,19 @@ void BleUart::set_baud(uint32_t baud) {
 }
 
 void BleUart::tick(uint32_t now_ms) {
-    /* 连接状态变化：C3 只翻一个 bool，这里轮询取走并做后续动作。
-     * 从 C3 直接回调进来改状态会和 C1 撞车，轮询是最省事的正确做法。 */
+    // C3 只更新 bool，这里轮询取走并处理，避免跨核回调同时修改状态。
     bool now_connected = false;
     if (drivers::ble_link::take_connection_event(&now_connected)) {
         connected_ = now_connected;
         if (connected_) {
             hal::log::info("BLE", "central connected");
         } else {
-            reconnect_at_ms_ = now_ms + 500;   // 原来这里是 delay(500)
+            reconnect_at_ms_ = now_ms + 500;
             hal::log::info("BLE", "central disconnected");
         }
     }
 
-    /* 断连后延迟重广播：立刻重开会撞上手机侧还在拆连接。 */
+    // 延迟重广播：立即重开会撞上手机侧仍在拆除连接。
     if (!connected_ && reconnect_at_ms_ != 0 && now_ms >= reconnect_at_ms_) {
         reconnect_at_ms_ = 0;
         drivers::ble_link::start_advertising();
@@ -91,8 +87,7 @@ void BleUart::pump_rx_to_serial() {
 }
 
 void BleUart::pump_serial_to_ble() {
-    /* 每帧最多取一行：读空 available() 会在数据流式涌入时把整帧预算吃光，
-     * 界面就卡住了。剩下的一行下一帧再取。 */
+    // 每帧最多取一行，避免数据流式涌入时吃光整帧预算。
     size_t n = hal::serial::read_line(g_line, sizeof(g_line));
     if (n == 0) return;
     drivers::ble_link::send((const uint8_t*)g_line, n);

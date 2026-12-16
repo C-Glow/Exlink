@@ -6,8 +6,8 @@ namespace hal {
 namespace serial {
 namespace {
 
-/* 行缓冲：够一行 UART 命令（PWM 频率/占空比、波特率都是短串）。
- * 超长行截断而不丢弃 —— 丢掉半行会让下一行与残留字节拼成一行乱码。 */
+// 行缓冲足够容纳一条 UART 命令；超长行截断但仍按行结束符分隔，
+// 不丢弃残留字节，避免与下一行拼接成乱码。
 char     g_line[96];
 uint32_t g_len = 0;
 bool     g_overflow = false;
@@ -34,7 +34,7 @@ size_t read_line(char* out, size_t cap) {
         if (g_len < sizeof(g_line) - 1) {
             g_line[g_len++] = (char)c;
         } else {
-            g_overflow = true;   // 记下"这行被截断了"，但不打断后续行
+            g_overflow = true;
         }
     }
     return 0;

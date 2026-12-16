@@ -1,3 +1,7 @@
+/**
+ * @file test_menu_model.cpp
+ * @brief 主菜单网格布局模型单测。
+ */
 #include "check.h"
 #include "domain/menu_model.h"
 
@@ -16,8 +20,7 @@ void test_menu_model() {
     CHECK(r4.x == 20 && r4.y == 82);
     const domain::CellRect r7 = domain::menu_cell_rect(7);   // 第二行最后一格
     CHECK(r7.x == 230 && r7.y == 82);
-    // 10 项必须全部落在 236 高的面板内（底边 236 = 面板底边）——
-    // 一旦溢出就得靠滚动够到，滚动会让整个面板失效重绘，掉帧就是这么来的。
+    // 10 项必须全部落在 236 高的面板内；溢出会触发滚动并使面板失效重绘，导致掉帧。
     const domain::CellRect r9 = domain::menu_cell_rect(9);
     CHECK(r9.x == 90 && r9.y == 160);
     CHECK(r9.y + r9.h <= domain::kMenuPanelY + domain::kMenuPanelH);

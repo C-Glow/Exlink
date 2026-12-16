@@ -10,10 +10,6 @@ using ui::pin_badge;
 using ui::PinBadge;
 using ui::row_hint;
 
-// ============================================================
-// BLE 无线串口 App（原 wirelessuart_init / BluetoothSerial_task）
-// BLE 服务本体在 services::ble_uart（常驻），本 App 只做配置 UI
-// ============================================================
 namespace {
 
 class WirelessApp : public App {
@@ -58,12 +54,10 @@ public:
         lv_obj_set_pos(area_, 26, 75);
         lv_textarea_set_placeholder_text(area_, "Use '\\n' as the end of the usart information");
 
-        /* 服务收到的数据 → 显示。sink 是裸函数指针，run 里对端可能已被销毁，
-         * 所以 onExit 必须置空 —— 漏了就是回到上一页后往已释放的 textarea 里写。 */
+        // sink 是裸函数指针，退出界面必须置空，避免向已销毁的 textarea 写入。
         services::ble_uart().set_text_sink(sink_cb);
 
-        /* 桥接优先：BLE 连着手机时它要独占 UART，UART 工具界面会被拒。
-         * claim 成功才把消费权拿过来，避免两个界面都以为自己在收数据。 */
+        // 由桥接服务占用串口消费权，避免 UART 工具同时读取。
         services::serial_router_claim(services::SerialConsumer::BleBridge);
     }
 
@@ -74,17 +68,16 @@ public:
 
 private:
 public:
-    /* 单例访问：工厂函数 wirelessapp_app() 也走这里，保证 onEnter 与事件回调操作的是同一个对象 */
+    // 单例访问：onEnter 与事件回调操作同一个对象。
     static WirelessApp& instance() { static WirelessApp app; return app; }
 
 private:
-
     static void sink_cb(const char* text) {
         lv_textarea_add_text(instance().area_, text);
         lv_textarea_add_text(instance().area_, "\n");
     }
 
-    static void baudChanged_cb(lv_event_t* e) { // 下拉框直接驱动服务
+    static void baudChanged_cb(lv_event_t* e) {
         lv_obj_t* dd = lv_event_get_target(e);
         char buf[12];
         lv_dropdown_get_selected_str(dd, buf, sizeof(buf));

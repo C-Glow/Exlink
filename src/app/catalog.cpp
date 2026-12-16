@@ -1,6 +1,6 @@
 #include "catalog.h"
 
-#include <strings.h>   // strcasecmp
+#include <strings.h>
 
 #include "apps/home/home_app.h"
 #include "apps/pinmap/pinmap_app.h"
@@ -12,12 +12,10 @@
 #include "apps/freq/freq_app.h"
 #include "apps/wireless/wireless_app.h"
 #include "apps/game2048/game2048_app.h"
-#include "assets/icons.h"  // 图片资源声明（images.c 定义）
+#include "assets/icons.h"
 
-// 主表顺序 = 旧 app_registry::apps[] 顺序（home / pinmap / power / pwm / i2c /
-// uart / dso / freq / wireless），sim 的数字键 1..8 就落在这张表的下标 1..8 上，
-// 顺序不能动。它与主菜单顺序不同（菜单里 UART 在 I2C 之前），菜单顺序由下面的
-// menu_slot 决定，两套顺序互不干涉。
+// 表的顺序是 sim 数字键映射的依据（下标 1..9），不能调整；
+// 主菜单顺序由 menu_slot 决定，两套顺序互不干涉。
 const AppEntry kAppCatalog[] = {
     {AppId::Home,     &home_app,     "HOME",       nullptr,        nullptr,          -1},
     {AppId::PinMap,   &pinmap_app,   "Pin Map",    "Pin Map",      &pinmap_png,       0},
@@ -37,7 +35,7 @@ static_assert(sizeof(kAppCatalog) / sizeof(kAppCatalog[0]) == (size_t)AppId::COU
 
 namespace {
 
-// 同一 App 的第二个菜单入口（旧 kTargets 里 Voltmeter→power_app、Device→pinmap_app）。
+// 同一 App 的额外菜单入口。
 struct MenuAlias {
     const char* label;
     const void* icon;
@@ -53,8 +51,7 @@ const MenuAlias kAliases[] = {
 constexpr int kMenuMax = (int)(sizeof(kAppCatalog) / sizeof(kAppCatalog[0])) +
                          (int)(sizeof(kAliases) / sizeof(kAliases[0]));
 
-// 合并视图：主表项（menu_slot >= 0）+ 别名，按 slot 升序。
-// 首次调用时构建一次；之后只读。只在 C1 主任务里调用，不需要加锁。
+// 首次调用时构建一次，之后只读；仅主任务访问，无需加锁。
 MenuEntry g_menu[kMenuMax];
 int       g_menuCount = 0;
 bool      g_menuBuilt = false;
@@ -77,7 +74,7 @@ void build_menu() {
         g_menu[n].slot   = a.slot;
         n++;
     }
-    // 插入排序：只有 10 个元素，比 <algorithm> 的 std::sort 省 Flash。
+    // 元素很少，插入排序比 std::sort 更省 Flash。
     for (int i = 1; i < n; i++) {
         MenuEntry key = g_menu[i];
         int j = i - 1;

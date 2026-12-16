@@ -1,3 +1,7 @@
+/**
+ * @file test_spsc_ring.cpp
+ * @brief SPSC 环形缓冲单测。
+ */
 #include "check.h"
 #include <cstring>
 
@@ -18,8 +22,7 @@ void test_spsc_ring() {
     CHECK(ring.pop(out, sizeof(out)) == 3);
     CHECK(std::memcmp(out, a, 3) == 0);
 
-    // U08：写满后 push 必须整帧丢弃并返回 false（不做部分写入，
-    // 半帧数据送到串口比丢帧更难查）。
+    // U08：写满后 push 整帧丢弃并返回 false；不做部分写入，半帧数据比丢帧更难排查。
     uint8_t full[8] = {9, 8, 7, 6, 5, 4, 3, 2};
     CHECK(ring.push(full, 8));
     CHECK(!ring.push(a, 3));

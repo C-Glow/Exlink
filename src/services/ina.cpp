@@ -2,9 +2,7 @@
 
 #include <Arduino.h>
 
-/* 用尖括号而不是引号：引号形式会先在本文件所在目录找，而 Windows 文件系统
- * 大小写不敏感，`INA.h` 会命中同目录下的 `ina.h`（本服务自己的头），
- * 于是库头根本没被包含，报 INA_Class 未定义。尖括号跳过当前目录。 */
+// 必须用尖括号：Windows 大小写不敏感，引号会命中同目录的 ina.h，而不是 INA 库头。
 #include <INA.h>
 #include "domain/fmt.h"
 #include "domain/ina_convert.h"
@@ -15,9 +13,9 @@ namespace services {
 namespace {
 
 INA_Class g_ina;
-/* 未接线时 probe() 每 3s 跑一次，只在首次失败时提醒，避免串口被重试刷满。 */
+// 未接线时 probe() 每 3s 重试一次，只在首次失败时告警，避免日志被重试刷满。
 bool g_absent_logged = false;
-/* 首次拿到有效读数打印一次实测值：链路是否真的通，看这三个数比看"ready"实在。 */
+// 首次拿到有效读数打印一次实测值，用于确认通信链路真正通畅。
 bool g_first_read_logged = false;
 
 } // namespace
@@ -29,11 +27,10 @@ Ina& ina() {
 
 void Ina::begin() {
     sample_.valid = false;
-    /* 幂等：外壳已经先调过，这里再调一次只是保证单独测这个服务时也能工作。 */
+    // ensure() 幂等：外壳已先调用，这里再调用一次保证单独运行该服务时也可用。
     hal::i2c_bus::ensure();
     bus_ok_ = true;
-    /* 只探测一次，不在 begin 里阻塞：没接传感器时也要让开机动画先跑起来
-     * （原实现在这里 while(true) 等设备，拔掉 INA 就永远黑屏）。 */
+    // 只探测一次且不阻塞等待，避免未接传感器时卡死开机流程。
     probe();
 }
 
@@ -62,7 +59,7 @@ bool Ina::probe() {
 void Ina::configure(uint8_t dev) {
     g_ina.reset(dev);
     g_ina.setAveraging(4, dev);
-    /* 8244 ≈ 8.2ms 转换时间：这是传感器能力上限，采更勤只会重复读到同一个值。 */
+    // 8244 约对应 8.2ms 转换时间，已是传感器上限，更频繁读取只会得到同一个值。
     g_ina.setBusConversion(8244, dev);
     g_ina.setShuntConversion(8244, dev);
 }
@@ -70,7 +67,7 @@ void Ina::configure(uint8_t dev) {
 void Ina::tick(uint32_t now_ms) {
     if (!sample_.valid) {
         if (!probe_gate_.due(now_ms)) return;
-        if (!probe()) return;   // 还没探到，等下一个 3s 窗口
+        if (!probe()) return;   // 未探测到设备，等待下一个 3s 重试窗口
     }
     if (!sampling_) return;
     if (!sample_gate_.due(now_ms)) return;
@@ -80,9 +77,7 @@ void Ina::tick(uint32_t now_ms) {
 void Ina::read_once(uint32_t now_ms) {
     domain::InaRaw raw;
     raw.bus_mv = (uint32_t)g_ina.getBusMilliVolts(dev_);
-    /* getBusMicroAmps 返回微安。库按 maxBusAmps(10A) 算 current_LSB，
-     * 而本机实测分流后量程比标称大 5 倍，除以 5 才与旧固件的读数对齐
-     * —— 数值不改，只把除法的位置从"显示前"挪到"换算前"。 */
+    // getBusMicroAmps 返回微安；本机分流后的实际量程是库按 10A 标称计算的 5 倍，需除以 5 校正。
     raw.shunt_ua = (int64_t)g_ina.getBusMicroAmps(dev_) / 5;
 
     sample_ = domain::convert(raw, now_ms, sample_.stamp_ms, sample_.charge_mah);

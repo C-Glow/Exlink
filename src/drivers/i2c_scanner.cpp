@@ -9,8 +9,7 @@ namespace drivers {
 namespace i2c_scanner {
 
 void begin() {
-    /* 每轮扫描前都调一次：原实现在循环体里调，是为了让从"总线被别处重配"
-     * 的状态里恢复。同参数重复 begin 不改配置，保留这个防御。 */
+    // 同参数重复 begin 幂等，可在总线被别处重配后恢复配置。
     Wire1.begin(hal::pins::I2C_SCAN_SDA, hal::pins::I2C_SCAN_SCL);
 }
 

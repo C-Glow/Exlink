@@ -12,22 +12,19 @@ namespace drivers {
 namespace ble_link {
 namespace {
 
-/* NUS（Nordic UART Service）风格 UUID，与原固件一致 —— 换 UUID 会让手机端
- * 已有的串口 App 全部连不上。 */
+// NUS（Nordic UART Service）UUID，须与手机端已有串口 App 保持一致。
 constexpr const char* kServiceUuid = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
 constexpr const char* kRxUuid      = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
 constexpr const char* kTxUuid      = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
 
-/* BLE 回调必须由具体类型实现，而 BLE 类型不能出现在头文件里 —— 于是实现类
- * 藏在这个 TU 的匿名 namespace。用函数内静态对象而不是 new：只有一份，
- * 生命周期等于进程，没必要上堆（也省掉一次 200ms 量级的堆分配失败风险）。 */
+// BLE 回调与第三方类型不进入头文件，实现类放在匿名命名空间；
+// 单例使用静态存储，生命周期等于进程，也避免堆分配失败。
 struct Impl : public BLEServerCallbacks, public BLECharacteristicCallbacks {
     BLEServer*         server = nullptr;
     BLECharacteristic* tx = nullptr;
     BLECharacteristic* rx = nullptr;
 
-    /* 由 C3 写、C1 读。volatile 只保证不被优化掉，不提供原子性 —— 这里读写
-     * 的都是单个 bool，且只有一个写者，够用；不要照这个模式去搬复合数据。 */
+    // C3 写、C1 读的单个 bool：volatile 不提供原子性，不可用于复合数据。
     volatile bool connected_flag = false;
     RxSink        sink = nullptr;
 
@@ -35,7 +32,7 @@ struct Impl : public BLEServerCallbacks, public BLECharacteristicCallbacks {
 
     void onDisconnect(BLEServer*) override { connected_flag = false; }
 
-    /* C3 上下文：只允许把数据交给 sink，别的一概不做。 */
+    // C3 上下文：只转交给 sink，不阻塞。
     void onWrite(BLECharacteristic* c) override {
         if (!c || !sink) return;
         String v = c->getValue();
@@ -92,14 +89,12 @@ bool send(const uint8_t* data, size_t len) {
     if (!d.tx || !data || len == 0) return false;
     if (!d.connected_flag) return false;
     d.tx->setValue((uint8_t*)data, len);
-    /* ESP32 BLE 的 notify() 返回 void（仿真替身返回 bool），不取返回值，
-     * 两边写法才一致 —— 光靠"发出去了"也没法保证对端收到。 */
+    // 忽略 notify() 返回值：ESP32 API 返回 void，仿真替身返回 bool，统一不检查。
     d.tx->notify();
     return true;
 }
 
-/* 变化检测放在 C1 侧比较快照：C3 只写 connected_flag 一个 bool，
- * 这里记住上次看到的值，天然不会漏也不会重放。 */
+// 在 C1 侧比较快照：C3 只写 connected_flag，避免跨任务回调修改状态。
 bool take_connection_event(bool* now_connected) {
     static bool last = false;
     bool cur = impl().connected_flag;

@@ -1,3 +1,7 @@
+/**
+ * @file test_every.cpp
+ * @brief domain::Every 周期闸门单测。
+ */
 #include "check.h"
 
 #include "domain/every.h"
@@ -5,15 +9,14 @@
 void test_every() {
     domain::Every gate(100);
 
-    // 基准初值是 0，所以开机后不足一个间隔时不会立刻到期：
-    // 服务层都在 begin() 里做首轮动作，闸门只管"后台重试节奏"。
+    // 基准初值为 0：不足一个间隔不会到期；服务层在 begin() 执行首轮动作，闸门只负责重试节奏。
     CHECK(!gate.due(0));
     CHECK(!gate.due(50));
     CHECK(!gate.due(99));
     CHECK(gate.due(100));
     CHECK(gate.due(200));
 
-    // reset 把基准挪到 now，用来实现"重试前先等 500ms"这类逻辑。
+    // reset 将基准移到 now，用于“重试前等待固定时间”的场景。
     gate.reset(1000);
     CHECK(!gate.due(1050));
     CHECK(gate.due(1100));

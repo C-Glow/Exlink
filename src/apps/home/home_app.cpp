@@ -1,15 +1,9 @@
 /**
- * 主菜单（Home App）—— 4 列网格，10 项一屏铺满，面板不滚动
+ * @file home_app.cpp
+ * @brief 主菜单 App：4 列网格一屏铺满，不滚动。
  *
- * 屏幕 320x240。4 列网格，四周留足安全边距，
- * 规避 ST7789 面板左右边缘 1~5px 不可见的问题。
- *
- * 几何参数只在 domain::menu_model 定义一份（格子 66x76、panel (20,4) 280x236、
- * 列距 70、行距 78），App 与 tests/host 的布局断言同源，避免两边各写一份。
- *
- * 不做滚动的理由见 domain/menu_model.h：LVGL 8 滚动会让整个面板失效，
- * 280x236 = 66k 像素的重绘在 40MHz SPI 上单帧就 26ms，拖动时每帧都付这笔钱。
- * 压进 3 行后，全屏重绘只剩进入/退出各一次。
+ * 几何参数统一定义在 domain::menu_model，由 App 与 host 布局测试共用。
+ * 禁用滚动是因为拖动会触发整个面板重绘，40MHz SPI 下单帧约 26ms。
  */
 #include "home_app.h"
 
@@ -35,9 +29,7 @@ public:
 
         initStyles();
 
-        /* 容器不滚动：10 项正好铺满 3 行。lv_obj_create 默认带 SCROLLABLE，
-         * 必须显式清掉 —— 否则手指在网格上蹭一下就会滚动面板，触发整块 66k
-         * 像素重绘（40MHz SPI 单帧 26ms），画面立刻掉帧。 */
+        // lv_obj_create 默认带 SCROLLABLE，必须显式清掉，否则滑动面板会触发整块重绘掉帧。
         panel_ = lv_obj_create(lv_scr_act());
         lv_obj_remove_style_all(panel_);
         lv_obj_set_size(panel_, domain::kMenuPanelW, domain::kMenuPanelH);
@@ -71,13 +63,11 @@ private:
         lv_style_set_border_width(&s_panel_, 0);
         lv_style_set_pad_all(&s_panel_, 0);
 
-        // ===== 蓝色科技风 =====
-        // 关键：格子背景用纯黑 0x000000，与图标黑底完全一致，
-        // 这样图标的黑色方块就不会与格子底色产生色差而显出方框。
+        // 格子背景用纯黑与图标黑底一致，避免图标显出方框。
         lv_style_init(&s_cell_);
         lv_style_set_bg_color(&s_cell_, lv_color_hex(0x000000));
         lv_style_set_bg_opa(&s_cell_, LV_OPA_COVER);
-        lv_style_set_border_color(&s_cell_, lv_color_hex(0x1E3A8A)); // 深蓝边
+        lv_style_set_border_color(&s_cell_, lv_color_hex(0x1E3A8A));
         lv_style_set_border_width(&s_cell_, 2);
         lv_style_set_radius(&s_cell_, 10);
         lv_style_set_pad_all(&s_cell_, 0);
@@ -89,19 +79,18 @@ private:
         lv_style_set_border_color(&s_cell_press_, lv_color_hex(0x3B82F6));
 
         lv_style_init(&s_cell_focus_);
-        lv_style_set_border_color(&s_cell_focus_, lv_color_hex(0x60A5FA)); // 亮蓝描边
+        lv_style_set_border_color(&s_cell_focus_, lv_color_hex(0x60A5FA));
         lv_style_set_border_width(&s_cell_focus_, 3);
         lv_style_set_bg_color(&s_cell_focus_, lv_color_hex(0x000000)); // 保持纯黑，不破坏图标融合
 
         lv_style_init(&s_label_);
-        lv_style_set_text_color(&s_label_, lv_color_hex(0xD0E8FF)); // 淡蓝白
+        lv_style_set_text_color(&s_label_, lv_color_hex(0xD0E8FF));
     }
 
     void buildGrid() {
         const MenuEntry* items = catalog_menu_items(&menuCount_);
         for (int i = 0; i < menuCount_; i++) {
-            /* menu_cell_rect() 给的是绝对屏坐标，而格子是 panel_ 的子对象，
-             * 子对象坐标相对 panel_，故减去 panel 原点。 */
+            // menu_cell_rect() 返回屏幕绝对坐标，格子是 panel_ 子对象，需减去面板原点。
             const domain::CellRect r = domain::menu_cell_rect(i);
 
             lv_obj_t* cell = lv_obj_create(panel_);
@@ -115,13 +104,8 @@ private:
             lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_add_event_cb(cell, click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)i);
 
-            // 格子 66x76，边框 2px、padding 0 → 内容区 62x72。
-            // 图标缩到 44x44（zoom 只改绘制，尺寸要另外设），标签 62x15：
-            //   图标 y=6  → 底边 50
-            //   标签 y=54 → 顶边 54
-            // 两者留 4px 间隙；标签底部 69 < 内容区高 72。
-            // 一律用 set_pos 绝对定位：一旦给对象设过 align，
-            // LVGL 会把 x/y 当成 align 的偏移量，set_pos 的结果会被覆盖。
+            // 格子内容区 62x72：图标 44x44 (y=3)，标签 y=56，二者不重叠且不溢出。
+            // 一律用 set_pos 定位：设过 align 后 LVGL 会把 x/y 当作对齐偏移量。
             constexpr int kIconSz = 44;
             constexpr int kIconY  = 3;
             constexpr int kLblY   = 56;
@@ -130,10 +114,7 @@ private:
             if (items[i].icon) lv_img_set_src(icon, (const lv_img_dsc_t*)items[i].icon);
             lv_img_set_zoom(icon, 188);  // 188/256 ≈ 0.73 → 60*0.73 ≈ 44
             lv_obj_set_size(icon, kIconSz, kIconSz);
-            /* 图标 PNG 是 60x60、图案本身不在正中心：实测图案比画布中心偏右约 8px、
-             * 偏下约 8px（按 zoom 188 折算到 44 尺寸后）。只按对象居中摆，眼睛看到
-             * 的图案就是向右下方歪的 —— 所以这里补 (-8, -3)：横向把图案拉回格子中线，
-             * 纵向给下方标签让出空间，避免红色小字压住标签。 */
+            // 图标 PNG 的图案相对画布偏右约 8px（按 zoom 188 折算后），水平补 -8px 拉回中线。
             lv_obj_set_pos(icon, (r.w - 4 - kIconSz) / 2 - 8, kIconY);
             lv_obj_clear_flag(icon, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_clear_flag(icon, LV_OBJ_FLAG_SCROLLABLE);
@@ -141,8 +122,7 @@ private:
             lv_obj_t* lbl = lv_label_create(cell);
             lv_label_set_text(lbl, items[i].label ? items[i].label : "");
             lv_obj_add_style(lbl, &s_label_, 0);
-            /* 10px 字号：4 列后内容区只有 62 宽，12px 下 "Simple DSO" 要 58 像素，
-             * 加上字间距会挤成两行并溢出格子（实测溢出到格子外一行）。 */
+            // 4 列时内容区仅 62px 宽，10px 字号避免标签换行并溢出格子。
             lv_obj_set_style_text_font(lbl, &lv_font_montserrat_10, 0);
             lv_obj_set_size(lbl, r.w - 4, 13);
             lv_label_set_long_mode(lbl, LV_LABEL_LONG_CLIP);
@@ -163,9 +143,7 @@ private:
         }
     }
 
-    /* 点格子的回调拿到的只是下标；真正的目标 AppId 由 catalog 决定。
-     * ctx_ 由框架在 onEnter 之前注入，这里只把 self 原样回传给 nav.push —— 
-     * 于是 home_app 不再需要认识 AppManager，也不再持有 kTargets 表。 */
+    // 回调只拿到下标，目标 AppId 由 catalog 决定；ctx_ 由框架在 onEnter 前注入。
     static void click_cb(lv_event_t* e) {
         HomeApp& self = instance();
         int idx = (int)(intptr_t)lv_event_get_user_data(e);

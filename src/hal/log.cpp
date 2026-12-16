@@ -6,7 +6,7 @@
 
 #include "hal/serial.h"
 
-/* 编译期默认级别：-DEXLINK_LOG_LEVEL=0..3，越大越啰嗦；默认 Info。 */
+// 编译期默认级别：-DEXLINK_LOG_LEVEL=0..3，数值越大输出越详细。
 #ifndef EXLINK_LOG_LEVEL
 #define EXLINK_LOG_LEVEL 2
 #endif
@@ -23,7 +23,7 @@ namespace hal {
 namespace log {
 namespace {
 
-/* 与 AGENTS.md 的日志规则一致：单条不超过 100 字节（含换行），超长截断。 */
+// 单条不超过 100 字节（含换行），超长截断。
 constexpr size_t kLineMax = 100;
 
 Level g_level = static_cast<Level>(EXLINK_LOG_LEVEL);
@@ -57,20 +57,19 @@ bool enabled(Level lv) { return static_cast<uint8_t>(lv) <= static_cast<uint8_t>
 void write_v(Level lv, const char* tag, const char* fmt, va_list ap) {
     if (!enabled(lv) || !fmt) return;
 
-    /* 先在栈上拼成完整一行，再一次性写出：多任务下分多次 UART 写会让两行日志
-     * 的字节互相穿插。前缀里的 millis 让串口能还原启动时序。 */
+    // 先在栈上拼成完整一行再一次性写出，避免多任务下多次 UART 写造成字节穿插。
     char line[kLineMax + 1];
     const int head = snprintf(line, sizeof(line), "[%lu][%c][%s] ", static_cast<unsigned long>(millis()),
                               level_char(lv), tag ? tag : "-");
     size_t used = (head < 0) ? 0 : static_cast<size_t>(head);
     if (used >= kLineMax) {
-        used = kLineMax; // 标签本身就撑满了整行，正文只能丢
+        used = kLineMax;
     } else {
         vsnprintf(line + used, sizeof(line) - used, fmt, ap);
     }
 
     size_t len = strnlen(line, kLineMax);
-    if (len >= kLineMax) len = kLineMax - 1; // 留一个字节放换行
+    if (len >= kLineMax) len = kLineMax - 1;   // 预留换行符位置
     line[len++] = '\n';
     if (g_sink) {
         g_sink(line, len);

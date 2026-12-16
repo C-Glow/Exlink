@@ -7,7 +7,7 @@ namespace {
 
 SerialConsumer g_owner = SerialConsumer::None;
 
-/* 日志里用名字而不是枚举值，现场看串口不用回头翻头文件。 */
+// 日志输出可读名称而非枚举值，便于现场直接定位。
 const char* consumer_name(SerialConsumer who) {
     switch (who) {
     case SerialConsumer::UartTool:
@@ -32,8 +32,7 @@ void serial_router_set(SerialConsumer who) {
 }
 
 bool serial_router_claim(SerialConsumer who) {
-    /* 后来者抢占：BLE 桥接启动时直接接管，此时 UART 工具界面上会显示
-     * "被占用"而不是静默收不到数据 —— 静默是原来最难查的那种 bug。 */
+    // 后来者抢占：BLE 桥接启动时直接接管，原持有者不再收到数据。
     if (g_owner != who) {
         if (g_owner == SerialConsumer::None) {
             hal::log::info("UART", "%s takes uart", consumer_name(who));

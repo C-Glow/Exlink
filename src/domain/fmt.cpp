@@ -5,8 +5,7 @@
 namespace domain {
 namespace {
 
-/* 三个量共用同一条"大数两位、小数三位"的规则：屏上宽度固定，
- * 位数一变整行数字就左右跳，看起来像在抖。 */
+// 屏上宽度固定，大数用 2 位、小数用 3 位，避免位数变化导致数字左右跳动。
 void format_auto(char* out, size_t cap, float v) {
     if (!out || cap == 0) return;
     snprintf(out, cap, (v > 10.0f || v < -10.0f) ? "%.2f" : "%.3f", (double)v);
@@ -20,7 +19,7 @@ void format_watts(char* out, size_t cap, float w) { format_auto(out, cap, w); }
 
 void format_mah(char* out, size_t cap, float mah) {
     if (!out || cap == 0) return;
-    /* 电荷量级跨度大（0.001 mAh 到几百），固定三位小数够用且不跳宽。 */
+    // 固定 3 位小数，兼顾 0.001 mAh 到数百 mAh 的量级且不跳宽。
     snprintf(out, cap, "%.3f", (double)mah);
 }
 

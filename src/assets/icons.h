@@ -1,7 +1,7 @@
 #pragma once
 #include <lvgl.h>
 
-// 图片资源声明（原 ui.h 收敛为纯资源头，全局控件指针已删除）
+/** @brief 图片资源声明（定义在生成的 images.c / icon_*.c 中）。 */
 
 LV_IMG_DECLARE(ui_img_game3_png);
 LV_IMG_DECLARE(Exlink_png);

@@ -16,8 +16,7 @@ InaSample convert(const InaRaw& raw, uint32_t now_ms, uint32_t prev_ms,
     s.valid  = true;
     s.stamp_ms = now_ms;
 
-    /* dt 只在两次采样之间有效：prev_ms == 0 或时间倒流（millis 溢出回绕）
-     * 时按 0 累加，宁可少记也不要记出一段负电荷。 */
+    // prev_ms == 0 或时间倒流（millis 回绕）时按 0 累加，避免产生负电荷。
     uint32_t dt_ms = (prev_ms != 0 && now_ms > prev_ms) ? (now_ms - prev_ms) : 0;
     float mah = prev_charge_mah + s.amps * ((float)dt_ms / 3600000.0f) * 1000.0f;
     s.charge_mah = mah;

@@ -13,27 +13,12 @@ using ui::pin_badge;
 using ui::PinBadge;
 using ui::row_hint;
 
-// ============================================================
-// DSO 示波器 App（原 DSO_init / DSO_task / DSO_flag）
-// ============================================================
 namespace {
 
-/* DSO 参数：
- *   kChartPoints  = 图表上显示的点数（= lv_chart_set_point_count）
- *   kSampleHz    = ADC 连续采样率。20kHz → 每帧(16.7ms)约 333 点，
- *                   足够画出 1kHz 信号的波形细节。
- *   kBatchSamples= 每帧用 analogRead 采的点数。
- *                   16 次 × ~75μs ≈ 1.2ms，只占预算的 7%，
- *                   换来「整机不因为示波器而掉帧」。
- *   kDrawPoints  = 每帧喂给 chart 的点数（= 本帧采到的点数）。
- *                   chart 共 64 点，每帧推进 16 点 → 4 帧滚动一遍，
- *                   波形连续且不会因「取不到 64 点」而卡住。 */
-constexpr int kChartPoints   = 64;
-constexpr uint32_t kSampleHz = 20000;
-constexpr int kBatchSamples  = 16;
-/* 每 N 帧重绘一次波形。1=每帧画（24fps，最流畅但最慢）；
- * 2=隔帧画（42fps，波形 21Hz，推荐）。 */
-constexpr int kDrawEveryNFrames = 2;
+constexpr int kChartPoints   = 64;      ///< 图表显示点数
+constexpr uint32_t kSampleHz = 20000;   ///< 采样率：每帧约 333 点，足以还原 1kHz 信号细节
+constexpr int kBatchSamples  = 16;      ///< 每帧采样 16 次约 1.2ms，避免拖慢整机帧率
+constexpr int kDrawEveryNFrames = 2;    ///< 隔帧重绘：整屏重绘约 38ms，隔帧后整机约 42fps
 
 class DsoApp : public App {
 public:
@@ -42,19 +27,15 @@ public:
     void onEnter() override {
         lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
 
-        /* 启动采样会话（重置环形缓冲）。
-         * 原来每帧 64 次 analogRead() ≈ 4.8ms，吃掉 60fps 预算的 29%；
-         * 现在每帧只采 16 次 ≈ 1.2ms，数据进缓冲后由 onLoop 非阻塞取用。 */
+        // 启动采样会话并重置环形缓冲。
         hal::adc::start(hal::pins::ADC_PIN_B, kSampleHz);
-        /* 采样率与引脚是波形不对时的第一嫌疑人，进界面就记一条。 */
+        // 采样率与引脚是波形异常时的首要排查点。
         hal::log::info("DSO", "adc start %lu Hz, pin=%d", static_cast<unsigned long>(kSampleHz),
                        static_cast<int>(hal::pins::ADC_PIN_B));
 
         chart_ = lv_chart_create(lv_scr_act());
         lv_obj_set_size(chart_, 269, 165);
-        /* y=34 而不是 30：上方 max/min/vpp 标签在 y=10，字号 20 行高 22，
-         * 结束于 y=32，图表从 30 起会压住它们（基线就是 30，真机上也压）。
-         * 下移 4px 后标签与图表之间留出 2px，图表底部 199 仍让开 y=205 的徽章。 */
+        // y=34 避开上方结束于 y=32 的统计标签；底部 199 让开 y=205 的徽章。
         lv_obj_set_pos(chart_, 26, 34);
         lv_obj_set_style_bg_color(chart_, lv_color_hex(0x303030), LV_PART_MAIN);
         lv_obj_set_style_line_color(chart_, lv_color_hex(0x696969), LV_PART_MAIN);
@@ -79,27 +60,17 @@ public:
     }
 
     void onExit() override {
-        hal::adc::stop();  /* 重置采样缓冲 */
+        hal::adc::stop();
     }
 
     void onLoop(uint32_t now_ms) override {
-        (void)now_ms;   // 采样按帧推进，不按时间
-        /* 采样每帧都做（保证时间轴均匀），但**画图每 kDrawEveryNFrames 帧才做一次**。
-         *
-         * 实机实测（ESP32-S3 + ST7789 @40MHz）：
-         *   chart 全重绘 269x165 = 44k 像素 → SPI 18.8ms + LVGL 画图 19.6ms
-         *   = 38.4ms/帧，只有 24fps —— 唯一真正卡的界面。
-         * 其中 SPI 18.8ms 是 40MHz 总线的硬成本（80MHz 配置达不到），
-         * 只能靠「少画几次」来摊薄。
-         *
-         * 节流到每 2 帧画一次：波形刷新率 21Hz（视觉足够），
-         * 整机帧率翻倍到约 42fps，其他界面完全不受影响。 */
+        (void)now_ms;   // 采样按帧推进
+        // 采样每帧都做以保证时间轴均匀，画图隔帧执行以摊薄整屏重绘的 38ms 开销。
         static uint8_t frameSkip = 0;
 
         hal::adc::poll_batch(hal::pins::ADC_PIN_B, kBatchSamples);
 
         if (++frameSkip < kDrawEveryNFrames) {
-            /* 本帧只采样不画图：让出时间给其他任务/维护帧率 */
             return;
         }
         frameSkip = 0;
@@ -108,12 +79,11 @@ public:
         int got = hal::adc::fetch(buf, kChartPoints);
 
         if (got <= 0) {
-            /* 一帧都没采到：保持上一帧的波形，不做任何改动（省 CPU） */
+            // 没有新数据时保留上一帧波形。
             return;
         }
 
-        /* 统计用整数码值，换算交给 domain::adc_to_volts（含 [0,3.3] 钳位）；
-         * 不要在 App 里各自除 4095 再乘 3.3 —— 那是两处系数漂移的源头。 */
+        // 统计用原始码值，单位换算统一交给 domain::adc_to_volts()，避免系数分散导致漂移。
         uint16_t maxCode = 0;
         uint16_t minCode = domain::kAdcFullScale;
         for (int i = 0; i < got; i++) {
@@ -132,11 +102,10 @@ public:
 
 private:
 public:
-    /* 单例访问：工厂函数 dsoapp_app() 也走这里，保证 onEnter 与事件回调操作的是同一个对象 */
+    // 单例访问：onEnter 与事件回调操作同一个对象。
     static DsoApp& instance() { static DsoApp app; return app; }
 
 private:
-
     lv_obj_t* makeStatLabel(uint32_t color, int valX, int valY, const char* name, int nameX, int nameY) {
         lv_obj_t* nameLbl = lv_label_create(lv_scr_act());
         lv_obj_set_style_text_color(nameLbl, lv_color_hex(color), 0);

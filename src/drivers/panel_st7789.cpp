@@ -6,16 +6,14 @@ namespace drivers {
 namespace panel_st7789 {
 namespace {
 
-/* 面板实例只能有一份：TFT_eSPI 内部持有 SPI 配置与窗口状态，
- * 多份会互相覆盖 setAddrWindow 的状态。 */
+// TFT_eSPI 内部保存 SPI 与窗口状态，全进程只保留一个实例。
 TFT_eSPI g_tft;
 
 } // namespace
 
 void init() {
     g_tft.init();
-    /* rotation 1 才是物理正确的横屏方向（rotation 3 会上下颠倒）。
-     * 方向只在这里定一次，LVGL 侧不要再叠加软件旋转。 */
+    // rotation 1 对应物理正确的横屏方向；旋转只在此处设定，LVGL 侧不再叠加。
     g_tft.setRotation(1);
 }
 

@@ -1,9 +1,9 @@
 /**
- * host 单测入口：只链接 src/domain 下的纯逻辑源文件，不碰 Arduino / LVGL / SDL。
+ * @file main.cpp
+ * @brief host 单测入口：只链接 src/domain 下的纯逻辑源文件，不依赖 Arduino / LVGL / SDL。
  *
- * 这些用例跑在开发机上（`bash tests/host/run.sh`），比仿真器快两个数量级，
- * 用来钉住"换算系数、电荷累计、环形缓冲、菜单坐标"这些纯逻辑规则 ——
- * 它们在仿真器里只能间接观察。
+ * 用例运行于开发机（bash tests/host/run.sh），覆盖换算系数、电荷累计、
+ * 环形缓冲与菜单坐标等纯逻辑规则。
  */
 #include <cstdio>
 

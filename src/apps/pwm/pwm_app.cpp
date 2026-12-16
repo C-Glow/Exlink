@@ -11,9 +11,6 @@ using ui::pin_badge;
 using ui::PinBadge;
 using ui::row_hint;
 
-// ============================================================
-// PWM 输出 App（原 pwm_init / pwm_task / pwm_flag）
-// ============================================================
 namespace {
 
 class PwmApp : public App {
@@ -69,7 +66,7 @@ public:
     }
 
     void onLoop(uint32_t now_ms) override {
-        (void)now_ms;   // 参数变化驱动，不需要节流
+        (void)now_ms;   // 参数变化驱动，不依赖时间
         if (!running_) {
             if (applied_ || newDuty_ != 0) {
                 newFreq_ = 0; newDuty_ = 0;
@@ -79,17 +76,14 @@ public:
             return;
         }
         int freq = atoi(lv_textarea_get_text(freTa_));
-        /* 只在这里做 0..100 的输入钳位，百分比原样交给驱动换算成 0..255 的
-         * 原始占空比——App 端再 map 一次会被驱动再换算一次，50% 直接饱和。 */
+        // 只在 App 端钳位到 0..100；驱动负责换算到 0..255，App 重复缩放会导致饱和。
         int duty = constrain(atoi(lv_textarea_get_text(dutyTa_)), 0, 100);
         if (freq != newFreq_ || duty != newDuty_) {
-            /* 频点变了才重配定时器；只改占空比走 set_duty。
-             * 原来每帧都可能重配一次，输出会随输入抖动。 */
+            // 仅频点变化时重配定时器，只改占空比走 set_duty。
             bool ok;
             if (freq != newFreq_) ok = drivers::pwm_out::start((uint32_t)freq, (uint8_t)duty);
             else                  ok = drivers::pwm_out::set_duty((uint8_t)duty);
-            /* 参数非法（频点超 LEDC 上限）时驱动不会配置外设，这里同步把输出
-             * 归零，并记下这组值以免每帧重试同一个非法参数。 */
+            // 参数非法时驱动不配置外设，这里停止输出并记下该组值，避免每帧重试。
             if (!ok) drivers::pwm_out::stop();
             newFreq_ = freq; newDuty_ = duty; applied_ = ok;
         }
@@ -124,7 +118,7 @@ private:
     }
 
 public:
-    /* 单例访问：工厂函数 pwmapp_app() 也走这里，保证 onEnter 与事件回调操作的是同一个对象 */
+    // 单例访问：onEnter 与事件回调操作同一个对象。
     static PwmApp& instance() { static PwmApp app; return app; }
 
 private:
@@ -137,7 +131,7 @@ private:
         lv_obj_clear_flag(instance().dutyKb_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(instance().freKb_, LV_OBJ_FLAG_HIDDEN);
     }
-    static void kbHide_cb(lv_event_t* e) { // 点键盘图标收起（原 clear_keyboard_event_handler）
+    static void kbHide_cb(lv_event_t* e) {   // 点键盘图标收起
         if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
         lv_obj_t* target = lv_event_get_target(e);
         uint16_t id = lv_btnmatrix_get_selected_btn(target);
@@ -147,7 +141,7 @@ private:
             lv_obj_add_flag(instance().dutyKb_, LV_OBJ_FLAG_HIDDEN);
         }
     }
-    static void toggle_cb(lv_event_t*) { // 原 pwm_btn_event_cb
+    static void toggle_cb(lv_event_t*) {
         instance().running_ = !instance().running_;
         lv_label_set_text(instance().btnLbl_, instance().running_ ? "CLOSE" : "OPEN");
     }

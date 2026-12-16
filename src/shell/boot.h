@@ -1,14 +1,15 @@
 #pragma once
 
 /**
- * 开机动画。
- * 从 main.cpp 搬出来：外壳只保留"初始化顺序"这一件事，画面构造属于外壳的
- * 一个独立职责，混在 main 里会让入口文件看不出主循环的形状。
+ * @file boot.h
+ * @brief 开机动画。
+ *
+ * 独立于入口文件：外壳只负责初始化顺序，开机画面属于单独的 UI 职责。
  */
 namespace shell {
 namespace boot {
 
-/** 一次性：构建开机画面，2s 闸门结束后导航到主菜单。 */
+/** @brief 构建开机画面，2s 后进入主菜单。 */
 void run();
 
 } // namespace boot

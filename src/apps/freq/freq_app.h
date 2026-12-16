@@ -2,5 +2,5 @@
 
 #include "app/app.h"
 
-// 频率计: PCNT 计数换算 Hz（原 freq_*）
+/** @brief 频率计 App 实例：PCNT 计数换算 Hz。 */
 App& freq_app();

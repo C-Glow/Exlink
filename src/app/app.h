@@ -6,25 +6,28 @@
 struct AppContext;
 
 /**
- * App 基类：每个界面 App 实现生命周期三段。
- * - onEnter()：构建 LVGL 界面、创建 lv_timer。框架在调用前已 lv_obj_clean(lv_scr_act())。
- * - onExit()：删除本 App 创建的 lv_timer / 释放资源。界面由框架统一 clean。
- * - onLoop(now_ms)：主循环每帧调用（原 *_task 的轮询逻辑放这里）。
- *   时间由框架传入而不是各 App 自己调 millis()：同一帧里所有模块看到同一个
- *   "现在"，否则先后取到的毫秒数可能差 1~2ms，节流窗口就会错位。
+ * @brief 界面 App 基类，定义生命周期接口。
+ *
+ * 框架调用 onEnter() 前已清空活动屏幕；onExit() 只负责释放 App 自建的资源，
+ * 界面对象由框架统一回收。
  */
 class App {
 public:
+    /** @brief App 名称，必须与 kAppCatalog 中的 name 一致。 */
     virtual const char* name() const = 0;
+    /** @brief 构建界面并创建定时器等资源。 */
     virtual void onEnter() = 0;
+    /** @brief 释放 onEnter() 创建的资源。 */
     virtual void onExit() {}
+    /**
+     * @brief 每帧回调。
+     * @param now_ms 本帧统一时间戳；集中传入可避免各模块自行取时造成节流窗口错位。
+     */
     virtual void onLoop(uint32_t now_ms) { (void)now_ms; }
 
     /**
-     * 框架在 push/start 前注入导航上下文。只有需要跳转的 App（目前是主菜单）
-     * 覆盖它，其余走这个空实现 —— 编译器会把没被覆盖的间接调用直接省掉。
-     *
-     * 不引入 ContextAware 抽象基类 + dynamic_cast：只有一份实现，RTTI 换不来什么。
+     * @brief 注入导航上下文，框架在进入 App 前调用。
+     * @param ctx 由组合根持有，生命周期覆盖 App。
      */
     virtual void set_context(const AppContext* ctx) { (void)ctx; }
 
@@ -32,8 +35,9 @@ public:
 };
 
 /**
- * 后台常驻服务：无 UI，setup 时 begin()，每帧 tick(now_ms)。
- * 例：INA 功率计采样、BLE 无线串口。
+ * @brief 无界面的后台常驻服务接口。
+ *
+ * setup 阶段调用 begin()，主循环每帧调用 tick()。
  */
 class BackgroundService {
 public:

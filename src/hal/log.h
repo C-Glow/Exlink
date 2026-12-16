@@ -4,19 +4,17 @@
 #include <cstdint>
 #include <cstddef>
 
-/* 统一日志模块（输出到 UART0）。
+/**
+ * @file log.h
+ * @brief 统一日志模块，默认输出到 UART0。
  *
- * 目的：把散落各处的 Serial.println 收敛到一处，带上启动以来的毫秒数、等级和
- * 模块标签 —— 串口里既能看到启动时序，也能按等级滤掉噪音。
+ * 每条日志带启动毫秒数、等级与模块标签，可按等级过滤。
  *
- * 约束（与 AGENTS.md 的日志规则对齐）：
- *  - 单条日志硬上限 100 字节，超长截断而不是分片：分片会把一条日志变成多行。
- *  - 禁止在 ISR 和 BLE 回调（NimBLE 任务）里调用：底层是阻塞式 UART 写，那里
- *    只累计计数，由主循环打印。
- *  - 输出走 hal::serial（UART0 的唯一持有者），不直接碰 Serial。
+ * @note 单条日志硬上限 100 字节，超长截断，不分片。
+ * @note 禁止在 ISR 和 BLE 回调中调用：底层为阻塞式 UART 写，
+ *       回调中只累计计数，由主循环打印。
  *
- * 普通用法：hal::log::info("INA", "ready, %u samples", n);
- * 热路径可先用 enabled() 判一次，省掉格式化开销。
+ * 热路径可先用 enabled() 判断再拼装参数，省掉格式化开销。
  */
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -29,34 +27,47 @@ namespace hal {
 namespace log {
 
 enum class Level : uint8_t {
-    Error = 0, // 功能不可用
-    Warn  = 1, // 异常但已降级/重试
-    Info  = 2, // 状态变化（默认级别）
-    Debug = 3, // 细节追踪
+    Error = 0, ///< 功能不可用
+    Warn  = 1, ///< 异常但已降级或重试
+    Info  = 2, ///< 状态变化（默认级别）
+    Debug = 3, ///< 细节追踪
 };
 
-/** 设置过滤级别；低于该级别的调用直接返回，不格式化也不占串口。 */
+/** @brief 设置过滤级别；低于该级别的调用直接返回。 */
 void set_level(Level lv);
 
-/** 当前过滤级别。 */
+/** @brief 返回当前过滤级别。 */
 Level level();
 
-/** 该级别是否会被输出。 */
+/** @brief 判断 @p lv 级别是否会被输出。 */
 bool enabled(Level lv);
 
-/* 输出槽：一行日志（已含换行）交给谁。默认写 UART0，
- * 仿真器把它换成控制台 —— 否则日志会被仿真的 --quiet 一起压掉，
- * 无人值守自检就拿不到证据了。 */
+/**
+ * @brief 日志输出槽：接收已含换行的一行日志。
+ *
+ * 默认写 UART0；仿真器替换为控制台，避免日志被 --quiet 一并抑制。
+ */
 using Sink = void (*)(const char* line, size_t len);
 
-/** 替换输出槽；传 nullptr 恢复默认的 UART0。 */
+/** @brief 替换输出槽；传 nullptr 恢复默认 UART0。 */
 void set_sink(Sink sink);
 
-/** 核心输出（va_list 形式）；tag 为空时打印 '-'。 */
+/**
+ * @brief 核心输出（va_list 形式）。
+ * @param lv 日志级别。
+ * @param tag 模块标签；为空时打印 '-'。
+ * @param fmt printf 风格格式串。
+ * @param ap 可变参数列表。
+ */
 EXLINK_LOG_PRINTF(3, 0)
 void write_v(Level lv, const char* tag, const char* fmt, va_list ap);
 
-/** 核心输出（可变参数形式）。 */
+/**
+ * @brief 核心输出（可变参数形式）。
+ * @param lv 日志级别。
+ * @param tag 模块标签。
+ * @param fmt printf 风格格式串。
+ */
 EXLINK_LOG_PRINTF(3, 4)
 void write(Level lv, const char* tag, const char* fmt, ...);
 

@@ -10,9 +10,6 @@ using ui::pin_badge;
 using ui::PinBadge;
 using ui::row_hint;
 
-// ============================================================
-// UART Helper App（原 uarthelper_init / uart_helper_task / uart_helper_flag）
-// ============================================================
 namespace {
 
 class UartApp : public App {
@@ -77,12 +74,10 @@ public:
     void onLoop(uint32_t now_ms) override {
         (void)now_ms;
         if (!running_) return;
-        /* 消费权由 services::serial_router 仲裁：BLE 桥接抢走后这里就收不到数据，
-         * 界面上会显示"被占用"而不是静默无输出（静默是原来最难查的那类 bug）。 */
+        // 消费权由 serial_router 仲裁，BLE 桥接占用时不读取串口。
         if (!services::serial_router_owns(services::SerialConsumer::UartTool)) return;
 
-        /* 每帧最多取一行：read_line 内部维护跨帧行缓冲，不会丢半行；
-         * 原来 while(available()) + readStringUntil 会在数据涌入时吃光整帧预算。 */
+        // 每帧最多取一行；read_line 跨帧保留半行，避免数据涌入时吃光整帧预算。
         char line[96];
         if (hal::serial::read_line(line, sizeof(line)) == 0) return;
         lv_textarea_add_text(area_, line);
@@ -91,16 +86,14 @@ public:
 
 private:
 public:
-    /* 单例访问：工厂函数 uartapp_app() 也走这里，保证 onEnter 与事件回调操作的是同一个对象 */
+    // 单例访问：onEnter 与事件回调操作同一个对象。
     static UartApp& instance() { static UartApp app; return app; }
 
 private:
-
-    static void toggle_cb(lv_event_t*) { // 原 uart_btn_event_cb
+    static void toggle_cb(lv_event_t*) {
         UartApp& self = instance();
         self.running_ = !self.running_;
-        /* OPEN 才申请串口消费权、CLOSE 就交还：默认谁都不持有 UART，
-         * 这样"打开接收"是一个显式动作，而不是靠谁先跑到 available() 决定。 */
+        // 打开时才申请串口消费权，关闭即交还，避免多个界面同时争抢 UART。
         if (self.running_) {
             services::serial_router_claim(services::SerialConsumer::UartTool);
             hal::serial::begin(115200);

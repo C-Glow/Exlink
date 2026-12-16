@@ -1,3 +1,7 @@
+/**
+ * @file test_fmt.cpp
+ * @brief 电压、电流、功率与电荷量格式化单测。
+ */
 #include "check.h"
 #include "domain/fmt.h"
 

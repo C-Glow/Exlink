@@ -5,7 +5,7 @@ using ui::PinBadge;
 using ui::row_hint;
 
 namespace {
-// 原 pinmap_init 的 26 个徽章：{上排功能名, 下排引脚号, 颜色}
+// 26 个徽章：{上排功能名, 下排引脚号, 颜色}
 const PinBadge kRow1[] = {
     {"GD", "1", 0x696969}, {"IO", "2", 0xA52A2A},
     {"3V", "3", 0xFF0000}, {"5V", "4", 0xFF0000},

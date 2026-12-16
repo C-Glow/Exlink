@@ -10,9 +10,6 @@ using ui::pin_badge;
 using ui::PinBadge;
 using ui::row_hint;
 
-// ============================================================
-// I2C 扫描 App（原 i2c_init / i2cscan_task / i2cscan_flag）
-// ============================================================
 namespace {
 
 class I2cApp : public App {
@@ -62,14 +59,13 @@ public:
 
 private:
 public:
-    /* 单例访问：工厂函数 i2capp_app() 也走这里，保证 onEnter 与事件回调操作的是同一个对象 */
+    // 单例访问：onEnter 与事件回调操作同一个对象。
     static I2cApp& instance() { static I2cApp app; return app; }
 
 private:
-
     static void scan_cb(lv_event_t*) { instance().scan(); }
 
-    void scan() { // 原 i2cscan_task 主体，改为同步执行
+    void scan() {
         lv_textarea_add_text(area_, "Scanning...\n");
         int found = 0;
         int unknown = 0;

@@ -1,3 +1,7 @@
+/**
+ * @file test_units.cpp
+ * @brief 单位换算与占空比换算单测。
+ */
 #include "check.h"
 #include "domain/units.h"
 
@@ -13,8 +17,7 @@ void test_units() {
     CHECK_NEAR(domain::adc_to_volts(domain::kAdcFullScale), 3.3f, 1e-6);
     CHECK_NEAR(domain::adc_to_volts(4096), 3.3f, 1e-6);
 
-    // U12：百分比 → 8 位原始占空比只换算一次。App 端若再 map 一次，
-    // 50% 会算出 127*255/100 = 323 被硬件饱和到 255，这条断言就是拦它。
+    // U12：百分比到 8 位原始占空比只换算一次；重复换算会使 50% 饱和到 255。
     CHECK(domain::duty_pct_to_raw8(0) == 0);
     CHECK(domain::duty_pct_to_raw8(50) == 127);
     CHECK(domain::duty_pct_to_raw8(100) == 255);

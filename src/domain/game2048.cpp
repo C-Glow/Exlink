@@ -5,7 +5,11 @@ namespace domain {
 namespace {
 
 /**
- * 取一条线（第 line 行或第 line 列）在「朝 dir 方向压缩后」的格子下标。
+ * @brief 取第 @p line 行或列朝 @p dir 压缩后的格子下标。
+ * @param dir 移动方向。
+ * @param line 行或列下标。
+ * @param idx 输出下标数组。
+ *
  * idx[0] 是该方向上最靠前的格子 —— 移动、合并都按这个顺序处理，
  * 四个方向就共用一套压缩逻辑。
  */
@@ -30,7 +34,7 @@ void Game2048::reset(uint32_t seed) {
     score_ = 0;
     won_   = false;
     over_  = false;
-    /* xorshift32 的状态不能是 0（会永远输出 0），seed=0 时换成常量。 */
+    // xorshift32 的状态不能为 0（否则永远输出 0），seed=0 时换成常量。
     rng_ = seed ? seed : 0x9E3779B9u;
     spawn();
     spawn();
@@ -45,8 +49,8 @@ uint32_t Game2048::move(Dir dir) {
         int idx[kSize];
         line_indices(dir, line, idx);
 
-        /* 先把非零值按方向压到前面，再只看相邻一对是否相等：
-         * 这样 [2,2,2,2] 得到 [4,4]，而 [4,2,2] 得到 [4,4] —— 每个块一局只合一次。 */
+        // 先把非零值按方向压到前面，再依次合并相邻相等对，
+        // 保证每个块一次移动中只合并一次。
         uint32_t packed[kSize] = {};
         int n = 0;
         for (int i = 0; i < kSize; ++i) {
@@ -62,7 +66,7 @@ uint32_t Game2048::move(Dir dir) {
                 out[m++] = merged;
                 gained += merged;
                 if (merged >= kWinTile) won_ = true;
-                ++i;   // 跳过被吃掉的那一块
+                ++i;
             } else {
                 out[m++] = packed[i];
             }
@@ -75,10 +79,9 @@ uint32_t Game2048::move(Dir dir) {
     }
 
     if (!changed) {
-        /* 盘面没动，但依然要复查一次死局：否则一旦出现"已死却被判为可继续"的状态
-         * （例如外部直接摆盘），玩家怎么滑都等不到 GAME OVER。 */
+        // 盘面没动也要复查死局，外部直接摆盘后可能已经无路可走。
         if (!can_move()) over_ = true;
-        return 0;             // 无效方向：不生成新块、不加分
+        return 0;
     }
 
     score_ += gained;
@@ -117,7 +120,7 @@ void Game2048::spawn() {
     }
     if (!n) return;
 
-    /* 标准 2048 的比例：90% 出 2，10% 出 4。 */
+    // 标准 2048 比例：90% 生成 2，10% 生成 4。
     cells_[empty[rnd() % (uint32_t)n]] = (rnd() % 10u == 0u) ? 4u : 2u;
 }
 

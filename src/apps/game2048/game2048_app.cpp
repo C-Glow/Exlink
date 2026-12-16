@@ -1,16 +1,13 @@
 /**
- * 2048 游戏界面（手表式操作：直接在棋盘上滑动）
+ * @file game2048_app.cpp
+ * @brief 2048 游戏界面：直接在棋盘上滑动操作。
  *
- * 为什么这么接手势：屏幕级「向右滑 = 返回」由 AppManager 绑在 lv_scr_act 上，
- * 它的 pressing_cb 还会在纵向位移超过 12px 时 lv_indev_wait_release() 吞掉整次触摸。
- * 所以滑动手势由棋盘自己接管：回调挂在棋盘 frame（屏幕的子对象）上，同一帧里
- * 子对象先于屏幕执行，只要判定阈值比 12px 小，纵向滑动就由棋盘抢先吃掉；
- * 判定成立后立刻 wait_release，LVGL 便不再派发 GESTURE，右滑不会被当成退出。
- * 返回有三条路：右侧 BACK 按钮（发按键扫描同一个返回事件）、长按 PUSH 键、
- * 或在棋盘外的空白处右滑。
+ * 屏幕级“右滑返回”由 AppManager 绑定在 lv_scr_act 上，位移超过 12px 就会吞掉整次触摸。
+ * 棋盘 frame 作为子对象先于屏幕收到事件，用更小的阈值（8px）抢先判定，再立即
+ * wait_release 阻止补发 GESTURE，右滑便不会被误判为退出。返回还可通过 BACK 按钮、
+ * 长按 PUSH 或在棋盘外空白处右滑。
  *
- * 16 个格子在 onEnter 里一次建好，之后只改背景色和文字，不重建控件：
- * ST7789 走 40MHz SPI，整屏重绘一帧就是 26ms 量级，重建等于自找掉帧。
+ * 16 个格子只在 onEnter 创建一次，之后仅改背景色与文字，避免重建控件带来的重绘开销。
  */
 #include "game2048_app.h"
 
@@ -26,42 +23,33 @@ using domain::Game2048;
 namespace {
 
 constexpr uint32_t kColorBg     = 0x0B1220;
-constexpr uint32_t kColorFrame  = 0x101825;   // 棋盘外框（比空格更暗，像一圈边框）
-constexpr uint32_t kColorEmpty  = 0x1A2230;   // 空格
+constexpr uint32_t kColorFrame  = 0x101825;
+constexpr uint32_t kColorEmpty  = 0x1A2230;
 constexpr uint32_t kColorTitle  = 0x38BDF8;
-constexpr uint32_t kColorHint   = 0x7C8CA0;   // 次要文字（SCORE / BEST 标签）
+constexpr uint32_t kColorHint   = 0x7C8CA0;
 constexpr uint32_t kColorValue  = 0xE8F1FF;
 
-/* 横向 320x240 的常理排法：棋盘占左边整块（画面主体），右侧一列放 HUD。
- *
- * 安全区来自实机标尺测量（10px 色带刻度，见 docs 里的测量结论）：
- * 四边白色边框只有上下看得见，左右都被机壳压掉 —— 右边界落在 290-299 之间、
- * 左边界落在 20-29 之间（画到 312 时 NEW 右边框被切、画到 302 时也不再完整）。
- * 故所有内容只画在 x∈[26,284]、y∈[8,232] 内；帧缓冲仍是 320x240，
- * 面板横向可用宽度约 270px，多出来的列本来就照不到。
- * 棋盘：4*42 + 3*4 = 180，外加 3px 内边距 = 186 → 外框 (26,16) 186x186。 */
-constexpr int kSafeL = 26, kSafeR = 284, kSafeT = 16;   // 机壳窗口内沿
+// 机壳左右边缘会遮挡约 20~30px，内容限定在安全区内（实机标尺测量结论）。
+// 棋盘为 4*42 + 3*4 = 180，加上 3px 内边距后外框为 186x186。
+constexpr int kSafeL = 26, kSafeR = 284, kSafeT = 16;
 constexpr int kCellSz   = 42;
 constexpr int kCellGap  = 4;
-constexpr int kBoardX   = kSafeL + 3;         // 首格左上角
+constexpr int kBoardX   = kSafeL + 3;
 constexpr int kBoardY   = kSafeT + 3;
-constexpr int kFramePad = 3;                  // 外框与格子之间的内边距
-constexpr int kHudX     = 220;                // 右侧信息列
+constexpr int kFramePad = 3;
+constexpr int kHudX     = 220;
 constexpr int kHudW     = 64;                 // 220+64 = 284，贴安全区右沿
 
-/* 滑动判定阈值（切比雪夫距离）。必须小于 AppManager 的 kTapSlopPx=12：
- * 最坏情况 dx=8,dy=9 的欧氏距离已到 12.04，会被屏幕的 pressing_cb 先吞掉，
- * 所以取 8 保证每一帧都抢在它前面完成判定。 */
+// 必须小于 AppManager 的 kTapSlopPx=12，才能每帧抢在屏幕返回手势之前完成判定。
 constexpr int kSwipeMin = 8;
 
-/* 最高分只放在进程内 static：本工程没有 NVS 写入路径，掉电即清，
- * 与「进 App 就算一局」的定位一致，不引额外的存储依赖。 */
+// 最高分只存进程内：没有 NVS 写入路径，掉电即清，不引入额外存储依赖。
 uint32_t g_best = 0;
 
 inline int cell_x(int col) { return kBoardX + col * (kCellSz + kCellGap); }
 inline int cell_y(int row) { return kBoardY + row * (kCellSz + kCellGap); }
 
-/** 块色随数值递进：越大越亮，2048 之后统一用红色表示"已超纲"。 */
+/** @brief 方块颜色随数值递进；超过 2048 统一用红色。 */
 inline uint32_t tile_color(uint32_t v) {
     switch (v) {
     case 0:    return kColorEmpty;
@@ -80,7 +68,7 @@ inline uint32_t tile_color(uint32_t v) {
     }
 }
 
-/** 字号按位数收：42px 格子里 4 位数用 16 号也会顶到边，故再收一档。 */
+/** @brief 按数值位数收窄字号，避免 42px 格子内文本顶边。 */
 inline const lv_font_t* tile_font(uint32_t v) {
     if (v < 100) return &lv_font_montserrat_22;
     if (v < 1000) return &lv_font_montserrat_18;
@@ -102,7 +90,7 @@ public:
         new_game();
     }
 
-    void onExit() override {}   // 界面由框架 lv_obj_clean，无 timer 可删
+    void onExit() override {}   // 界面由框架清理，没有 timer 需要删除
 
     // 静态盘面，只有滑动才变，不需要每帧刷新
     void onLoop(uint32_t) override {}
@@ -127,8 +115,7 @@ private:
     }
 
     void build_header() {
-        /* 右侧列自上而下：标题 / SCORE / BEST / NEW / 状态。
-         * 每块都给出显式高度，避免自动高度撑出去压到下一块。 */
+        // 右侧列自上而下：标题 / SCORE / BEST / NEW / BACK / 状态；显式定高避免压到下一块。
         lv_obj_t* title = lv_label_create(lv_scr_act());
         lv_label_set_text(title, "2048");
         lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
@@ -143,9 +130,8 @@ private:
         lv_obj_t* newBtn = make_button(kHudX, 128, kHudW, 26, "NEW", &lv_font_montserrat_14);
         lv_obj_add_event_cb(newBtn, new_cb, LV_EVENT_CLICKED, nullptr);
 
-        /* 棋盘占满左侧，屏幕上没剩多少空白可以右滑返回，长按 PUSH 也不直观，
-         * 所以给一个显式 BACK。它发的是按键扫描用的同一个返回事件，
-         * pop 由 AppManager 统一执行（分层规则 R4：App 层不碰 AppManager）。 */
+        // 棋盘占满左侧后空白处右滑返回不易触发，提供显式 BACK；复用按键扫描的返回事件，
+        // 由 AppManager 统一 pop（App 层不直接依赖 AppManager）。
         lv_obj_t* backBtn = make_button(kHudX, 160, kHudW, 26, "BACK", &lv_font_montserrat_12);
         lv_obj_add_event_cb(backBtn, back_cb, LV_EVENT_CLICKED, nullptr);
 
@@ -180,7 +166,7 @@ private:
     }
 
     void build_board() {
-        /* 外框比格子各外扩 kFramePad，(26,16) 186x186 → 右 212、底 202。 */
+        // 外框比格子各外扩 kFramePad。
         lv_obj_t* frame = lv_obj_create(lv_scr_act());
         lv_obj_remove_style_all(frame);
         lv_obj_set_size(frame, 4 * kCellSz + 3 * kCellGap + 2 * kFramePad,
@@ -191,8 +177,7 @@ private:
         lv_obj_set_style_radius(frame, 8, 0);
         lv_obj_set_style_pad_all(frame, 0, 0);
         lv_obj_clear_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
-        /* 必须保持 CLICKABLE：PRESSED/PRESSING 只会派发给命中的可点击对象，
-         * 整块棋盘的手势全靠它当落点（格子本身不可点，触摸直接落到外框）。 */
+        // 必须保持 CLICKABLE：PRESSED/PRESSING 只派发给可点击对象，格子不可点，触摸落在外框。
         lv_obj_add_event_cb(frame, press_cb, LV_EVENT_PRESSED, nullptr);
         lv_obj_add_event_cb(frame, pressing_cb, LV_EVENT_PRESSING, nullptr);
 
@@ -279,12 +264,11 @@ private:
     }
 
     void new_game() {
-        /* seed 混一个常量：毫秒数在开机的头几帧很接近，纯用它做种子
-         * 会让连续几次"重开"撞到同一盘面。 */
+        // 种子混入常量：开机头几帧毫秒数接近，连续重开容易撞到同一盘面。
         game_.reset((uint32_t)millis() ^ 0xA5A5A5A5u);
         score_ = 0;
-        swipeConsumed_ = true;   // 上一次触摸可能还停在棋盘上，别让它接着算位移
-        // 0xFFFFFFFF 是不可能出现的格值，用它做哨兵保证首帧整盘重画
+        swipeConsumed_ = true;   // 上一次触摸可能仍停在棋盘上，禁止继续累计位移
+        // 0xFFFFFFFF 不是合法格值，用作哨兵保证首帧整盘重画
         for (int i = 0; i < Game2048::kCells; i++) shown_[i] = 0xFFFFFFFFu;
         refresh();
     }
@@ -332,7 +316,7 @@ private:
         lv_label_set_text(statusLbl_, hint);
         lv_obj_set_style_text_color(statusLbl_, lv_color_hex(hintColor), 0);
 
-        /* 死局：弹蒙层并显示本局分数，点蒙层即重开（NEW 按钮同样有效）。 */
+        // 死局时显示蒙层与本局分数，点蒙层或 NEW 均可重开。
         if (game_.over()) {
             char b[24];
             snprintf(b, sizeof(b), "SCORE %u", (unsigned)score_);
@@ -373,8 +357,7 @@ private:
         } else {
             self.step(dy > 0 ? Dir::Down : Dir::Up);
         }
-        /* 吞掉本次触摸：否则抬手时 LVGL 仍会补发 GESTURE，
-         * 屏幕的返回手势就会把这一次右滑当成"退出"。 */
+        // 吞掉本次触摸，否则抬手时 LVGL 补发 GESTURE，屏幕的返回手势会把右滑当成退出。
         lv_indev_wait_release(indev);
     }
 

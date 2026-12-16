@@ -12,8 +12,8 @@ void init_services() {
     hal::log::debug("SVC", "register ina + ble_uart");
     AppManager::instance().registerService(&services::ina());
     AppManager::instance().registerService(&services::ble_uart());
-    services::ina().begin();       // I2C 初始化 + 首次探测
-    services::ble_uart().begin();  // BLE 常驻广播
+    services::ina().begin();
+    services::ble_uart().begin();
 }
 
 } // namespace wiring

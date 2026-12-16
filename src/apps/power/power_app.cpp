@@ -5,7 +5,7 @@
 #include "domain/fmt.h"
 #include "drivers/digipot.h"
 #include "drivers/gpio_out.h"
-#include "services/ina.h"  // B4b 后改 services/ina_service.h
+#include "services/ina.h"
 #include "hal/display.h"
 #include "hal/log.h"
 #include "hal/pins.h"
@@ -23,14 +23,11 @@ public:
     void onEnter() override {
         lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
         drivers::gpio_out::power_set(false);
-        /* 进界面会主动关输出，用户看到 0V 时日志里得有对应记录，否则像"自己掉电了"。 */
+        // 进入界面会主动关闭输出，记录日志便于排查“自己掉电了”。
         hal::log::info("PWR", "enter, output off");
         services::ina().set_sampling(true);
 
-        /* 数值 / 单位标签的行距必须 >= 字号 28 的行高(30px)，否则
-         * "5.000" 这类文本会与下一行相交（基线用的 25px 间距在真机上
-         * 就会压字，这里按行高对齐）。起点 8 → 三行结束于 98，
-         * 正好让开 y=100 的图表。 */
+        // 行距按 28 号字高 30px 对齐，避免数值行重叠；三行结束于 98，让开 y=100 的图表。
         voltLbl_ = makeValueLabel(0xFF0000, 40, 8);
         curLbl_  = makeValueLabel(0x00FF7F, 40, 38);
         wattLbl_ = makeValueLabel(0x00FFFF, 40, 68);
@@ -54,15 +51,14 @@ public:
 
     void onExit() override {
         if (group_) { lv_group_del(group_); group_ = nullptr; }
-        services::ina().set_sampling(false); // 离开界面停采样省电
+        services::ina().set_sampling(false);   // 离开界面停采样省电
     }
 
     void onLoop(uint32_t now_ms) override {
         const domain::InaSample& s = services::ina().sample();
         if (!s.valid) return;
 
-        /* 只在标签内容真的变了时才 set_text：LVGL 的 set_text 会触发重排 + 标脏，
-         * 100ms 采样却在每帧（约 5ms）都调一次，等于把同一份文本反复重排 20 次。 */
+        // 采样每 100ms 更新一次而本函数每帧调用，内容变化时才 set_text，避免重复重排。
         if (s.stamp_ms != shown_stamp_) {
             shown_stamp_ = s.stamp_ms;
             char buf[16];
@@ -74,11 +70,10 @@ public:
             lv_label_set_text(wattLbl_, buf);
         }
 
-        /* 图表按真实 100ms 推进，不再用"约 20 帧"凑 —— 帧率变化时曲线的时间轴
-         * 会跟着变，波形会被拉伸。 */
+        // 按真实时间推进图表；若按帧计数，帧率变化会拉伸时间轴。
         if (chart_gate_.due(now_ms)) {
             lv_chart_set_next_value(voltChart_, voltSer_, s.volts);
-            lv_chart_set_next_value(curChart_, curSer_, s.amps * 100); // 与原 add_data2 同源
+            lv_chart_set_next_value(curChart_, curSer_, s.amps * 100);   // 电流放大 100 倍适配 0..100 量程
         }
     }
 
@@ -155,24 +150,20 @@ private:
             lv_obj_set_style_text_font(lbl, d.h == 83 ? &lv_font_montserrat_28 : (d.h == 26 ? &lv_font_montserrat_20 : &lv_font_montserrat_24), 0);
             lv_group_add_obj(group_, btn);
         }
-        // 电源标签状态色
-        poweronLabel_ = lv_obj_get_child(lv_scr_act(), 0); // 不依赖：直接查 powerOn 静态
+        poweronLabel_ = lv_obj_get_child(lv_scr_act(), 0);
     }
 
-    // ---- 数字电位器 MCP4017（原 mcp4017_task / mcp4107_flag 收敛）----
-    /* 预设与 +/- 全部走 drivers::digipot::write()，记录值由驱动内部同步。
-     * 原来预设直接写器件、不更新 potValue_，点过 5V 预设再按 + 写出的
-     * 是 0x11 而不是 0x2D —— 电位器输出与界面认知错位。 */
-    static void powerCb(lv_event_t*) { // 电源键：开/关输出（原 poweronbtn_event_cb）
+    // 预设与增减都走 drivers::digipot::write()，由驱动同步记录值，避免界面与器件输出错位。
+    static void powerCb(lv_event_t*) {
         const bool on = !drivers::gpio_out::power_get();
         drivers::gpio_out::power_set(on);
         hal::log::info("PWR", "output %s", on ? "on" : "off");
     }
     static void vupCb(lv_event_t*)   { instance().digipotDec(); }
     static void vdownCb(lv_event_t*) { instance().digipotInc(); }
-    static void v11Cb(lv_event_t*)   { drivers::digipot::write(0x10); hal::log::info("PWR", "preset 11V"); } // 11V 预设
-    static void v5Cb(lv_event_t*)    { drivers::digipot::write(0x2C); hal::log::info("PWR", "preset 5V"); }  // 5V 预设
-    static void v3Cb(lv_event_t*)    { drivers::digipot::write(0x56); hal::log::info("PWR", "preset 3V3"); } // 3V3 预设
+    static void v11Cb(lv_event_t*)   { drivers::digipot::write(0x10); hal::log::info("PWR", "preset 11V"); }
+    static void v5Cb(lv_event_t*)    { drivers::digipot::write(0x2C); hal::log::info("PWR", "preset 5V"); }
+    static void v3Cb(lv_event_t*)    { drivers::digipot::write(0x56); hal::log::info("PWR", "preset 3V3"); }
 
     void digipotDec() {
         uint8_t v = drivers::digipot::value();
