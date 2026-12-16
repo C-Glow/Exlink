@@ -16,7 +16,6 @@ using ui::row_hint;
 namespace {
 
 constexpr int kChartPoints   = 64;      ///< 图表显示点数
-constexpr uint32_t kSampleHz = 20000;   ///< 采样率：每帧约 333 点，足以还原 1kHz 信号细节
 constexpr int kBatchSamples  = 16;      ///< 每帧采样 16 次约 1.2ms，避免拖慢整机帧率
 constexpr int kDrawEveryNFrames = 2;    ///< 隔帧重绘：整屏重绘约 38ms，隔帧后整机约 42fps
 
@@ -28,9 +27,9 @@ public:
         lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
 
         // 启动采样会话并重置环形缓冲。
-        hal::adc::start(hal::pins::ADC_PIN_B, kSampleHz);
+        hal::adc::start(hal::pins::ADC_PIN_B, 0);
         // 采样率与引脚是波形异常时的首要排查点。
-        hal::log::info("DSO", "adc start %lu Hz, pin=%d", static_cast<unsigned long>(kSampleHz),
+        hal::log::info("DSO", "adc polled batch=%d/frame, pin=%d", kBatchSamples,
                        static_cast<int>(hal::pins::ADC_PIN_B));
 
         chart_ = lv_chart_create(lv_scr_act());
@@ -48,9 +47,10 @@ public:
         lv_chart_set_update_mode(chart_, LV_CHART_UPDATE_MODE_SHIFT);
         ser_ = lv_chart_add_series(chart_, lv_color_hex(0xFFFF00), LV_CHART_AXIS_PRIMARY_Y);
 
-        maxLbl_ = makeStatLabel(0xFF0000, 75, 10, "max", 30, 10);
-        minLbl_ = makeStatLabel(0x00FF7F, 160, 10, "min", 118, 10);
-        vppLbl_ = makeStatLabel(0x00FFFF, 245, 10, "vpp", 205, 10);
+        // 直接挂在屏幕上按绝对坐标排布：flex 容器会在每次数值刷新时重排整行并扩大重绘区。
+        maxLbl_ = makeStatLabel(0xFF0000, "max", 8, 62, 10);
+        minLbl_ = makeStatLabel(0x00FF7F, "min", 115, 165, 10);
+        vppLbl_ = makeStatLabel(0x00FFFF, "vpp", 218, 266, 10);
 
         PinBadge badges[2] = {{"1", "GND", 0x696969}, {"5", "IN", 0xFF8C00}};
         pin_badge(lv_scr_act(), 26, 205, badges[0], ui::kBadgeFlat);
@@ -106,17 +106,17 @@ public:
     static DsoApp& instance() { static DsoApp app; return app; }
 
 private:
-    lv_obj_t* makeStatLabel(uint32_t color, int valX, int valY, const char* name, int nameX, int nameY) {
+    lv_obj_t* makeStatLabel(uint32_t color, const char* name, int nameX, int valX, int y) {
         lv_obj_t* nameLbl = lv_label_create(lv_scr_act());
         lv_obj_set_style_text_color(nameLbl, lv_color_hex(color), 0);
-        lv_obj_set_style_text_font(nameLbl, &lv_font_montserrat_20, 0);
-        lv_obj_set_pos(nameLbl, nameX, nameY);
+        lv_obj_set_style_text_font(nameLbl, &lv_font_montserrat_18, 0);
+        lv_obj_set_pos(nameLbl, nameX, y);
         lv_label_set_text(nameLbl, name);
 
         lv_obj_t* valLbl = lv_label_create(lv_scr_act());
         lv_obj_set_style_text_color(valLbl, lv_color_hex(color), 0);
-        lv_obj_set_style_text_font(valLbl, &lv_font_montserrat_20, 0);
-        lv_obj_set_pos(valLbl, valX, valY);
+        lv_obj_set_style_text_font(valLbl, &lv_font_montserrat_18, 0);
+        lv_obj_set_pos(valLbl, valX, y);
         lv_label_set_text(valLbl, "-");
         return valLbl;
     }

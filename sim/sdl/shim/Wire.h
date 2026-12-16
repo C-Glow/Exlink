@@ -19,6 +19,7 @@ public:
     bool begin(int, int, uint32_t) { return true; }
     void end() {}
     void setClock(uint32_t) {}
+    void setTimeOut(uint16_t) {}
 
     void beginTransmission(uint8_t addr) {
         addr_ = addr;

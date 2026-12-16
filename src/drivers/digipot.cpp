@@ -10,8 +10,9 @@ namespace digipot {
 namespace {
 
 constexpr uint8_t kAddr = 0x2F;
-// 器件不可读，软件记录初值取上电默认抽头 0x10，首次增减以此为基准。
-uint8_t g_value = 0x10;
+// 器件不可读，软件记录初值必须与上电实际抽头一致（5V 档 0x2C），
+// 否则首次加减基于错误档位，会出现 5V 直接跳到 11V/3.3V 的跳变。
+uint8_t g_value = 0x2C;
 // 写失败只在状态翻转时告警，避免连续操作刷屏。
 bool g_fail_logged = false;
 

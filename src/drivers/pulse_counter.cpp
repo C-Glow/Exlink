@@ -27,6 +27,8 @@ bool start() {
     };
     const int err = pcnt_unit_config(&cfg);
     pcnt_counter_clear(kUnit);
+    // 退出界面会 pause；再次进入必须显式恢复，否则计数器停在暂停态读数为 0。
+    pcnt_counter_resume(kUnit);
     if (err != 0) hal::log::warn("PCNT", "unit_config err=%d", err);
     return true;
 }

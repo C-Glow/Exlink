@@ -44,10 +44,12 @@ public:
         lv_obj_set_pos(l2, 30, 60);
         lv_label_set_recolor(l2, true);
 
-        int x = 26;
-        for (auto& b : kRow1) { pin_badge(lv_scr_act(), x, 110, b); x += 21; }
-        x = 26;
-        for (auto& b : kRow2) { pin_badge(lv_scr_act(), x, 175, b); x += 21; }
+        // 13 列在 320 宽内居中：徽章宽 20、间距 4，左右各留 6；两排均不贴屏幕底边。
+        constexpr ui::BadgeSize kPinSize{20, 65, 12, 16, 0, 0};
+        int x = 6;
+        for (auto& b : kRow1) { pin_badge(lv_scr_act(), x, 98, b, kPinSize); x += 24; }
+        x = 6;
+        for (auto& b : kRow2) { pin_badge(lv_scr_act(), x, 168, b, kPinSize); x += 24; }
     }
 };
 } // namespace

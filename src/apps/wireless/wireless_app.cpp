@@ -12,6 +12,11 @@ using ui::row_hint;
 
 namespace {
 
+constexpr uint32_t kBauds[] = {
+    1200, 2400, 4800, 9600, 19200, 38400, 76800, 115200,
+    128000, 230400, 256000, 460800, 921600,
+};
+
 class WirelessApp : public App {
 public:
     const char* name() const override { return "BLE UART"; }
@@ -45,8 +50,14 @@ public:
         lv_obj_set_size(baudList_, 105, 40);
         lv_obj_set_pos(baudList_, 190, 30);
         lv_dropdown_set_options(baudList_,
-            "1200\n2400\n4800\n9600\n19200\n43000\n76800\n115200\n128000\n230400\n256000\n460800\n921600");
-        lv_dropdown_set_selected(baudList_, 7);
+            "1200\n2400\n4800\n9600\n19200\n38400\n76800\n115200\n128000\n230400\n256000\n460800\n921600");
+        // 服务是单例，重进界面要回显实际波特率，避免显示值与串口配置脱节。
+        const uint32_t cur = services::ble_uart().baud();
+        uint16_t sel = 7;
+        for (uint16_t i = 0; i < sizeof(kBauds) / sizeof(kBauds[0]); i++) {
+            if (kBauds[i] == cur) { sel = i; break; }
+        }
+        lv_dropdown_set_selected(baudList_, sel);
         lv_obj_add_event_cb(baudList_, baudChanged_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
         area_ = lv_textarea_create(lv_scr_act());

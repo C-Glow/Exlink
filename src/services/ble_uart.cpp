@@ -5,6 +5,7 @@
 #include "drivers/ble_link.h"
 #include "hal/log.h"
 #include "hal/serial.h"
+#include "services/serial_router.h"
 
 namespace services {
 namespace {
@@ -75,7 +76,8 @@ void BleUart::tick(uint32_t now_ms) {
     }
 
     pump_rx_to_serial();
-    if (connected_) pump_serial_to_ble();
+    // 串口已被 UART 工具抢占时不得再读走数据，否则工具界面会丢失数据行。
+    if (connected_ && serial_router_owns(SerialConsumer::BleBridge)) pump_serial_to_ble();
 }
 
 void BleUart::pump_rx_to_serial() {

@@ -50,14 +50,14 @@ public:
 
         pwmBtn_ = lv_btn_create(lv_scr_act());
         lv_obj_add_style(pwmBtn_, &btnStyle, 0);
-        lv_obj_set_size(pwmBtn_, 69, 50);
+        lv_obj_set_size(pwmBtn_, 70, 50);
         lv_obj_set_pos(pwmBtn_, 230, 30);
         lv_obj_add_event_cb(pwmBtn_, toggle_cb, LV_EVENT_CLICKED, NULL);
         btnLbl_ = lv_label_create(pwmBtn_);
         lv_obj_set_style_text_color(btnLbl_, lv_color_hex(0xFFFFFF), 0);
         lv_obj_center(btnLbl_);
         lv_label_set_text(btnLbl_, "OPEN");
-        lv_obj_set_style_text_font(btnLbl_, &lv_font_montserrat_20, 0);
+        lv_obj_set_style_text_font(btnLbl_, &lv_font_montserrat_18, 0);
     }
 
     void onExit() override {
@@ -79,10 +79,14 @@ public:
         // 只在 App 端钳位到 0..100；驱动负责换算到 0..255，App 重复缩放会导致饱和。
         int duty = constrain(atoi(lv_textarea_get_text(dutyTa_)), 0, 100);
         if (freq != newFreq_ || duty != newDuty_) {
-            // 仅频点变化时重配定时器，只改占空比走 set_duty。
+            // 仅频点变化时重配定时器，只改占空比走 set_duty；驱动处于停止态
+            //（如占空比曾为 0）时 set_duty 无处生效，必须重新 start 才能恢复输出。
             bool ok;
             if (freq != newFreq_) ok = drivers::pwm_out::start((uint32_t)freq, (uint8_t)duty);
-            else                  ok = drivers::pwm_out::set_duty((uint8_t)duty);
+            else {
+                ok = drivers::pwm_out::set_duty((uint8_t)duty);
+                if (!ok) ok = drivers::pwm_out::start((uint32_t)freq, (uint8_t)duty);
+            }
             // 参数非法时驱动不配置外设，这里停止输出并记下该组值，避免每帧重试。
             if (!ok) drivers::pwm_out::stop();
             newFreq_ = freq; newDuty_ = duty; applied_ = ok;

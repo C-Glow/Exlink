@@ -38,6 +38,7 @@ public:
         area_ = lv_textarea_create(lv_scr_act());
         lv_obj_set_size(area_, 269, 120);
         lv_obj_set_pos(area_, 26, 75);
+        scanning_ = false;
 
         static lv_style_t btnStyle;
         lv_style_init(&btnStyle);
@@ -57,6 +58,40 @@ public:
         lv_obj_set_style_text_font(lbl, &lv_font_montserrat_24, 0);
     }
 
+    void onExit() override {
+        scanning_ = false;
+    }
+
+    void onLoop(uint32_t) override {
+        if (!scanning_) return;
+        // 每帧只探测 1 个地址：单次总线超时不可控，多探几个就会让整帧明显卡顿。
+        if (nextAddr_ < 127) {
+            const int addr = nextAddr_++;
+            drivers::i2c_scanner::begin();
+            uint8_t error = 0;
+            drivers::i2c_scanner::probe((uint8_t)addr, &error);
+            char buf[24];
+            if (error == 0) {
+                lv_textarea_add_text(area_, "I2C device address 0x");
+                if (addr < 16) lv_textarea_add_text(area_, "0");
+                snprintf(buf, sizeof(buf), "%X\n", addr);
+                lv_textarea_add_text(area_, buf);
+                found_++;
+            } else if (error == 4) {
+                unknown_++;
+                lv_textarea_add_text(area_, "Unknown error at address 0x");
+                if (addr < 16) lv_textarea_add_text(area_, "0");
+                snprintf(buf, sizeof(buf), "%X\n", addr);
+                lv_textarea_add_text(area_, buf);
+            }
+        }
+        if (nextAddr_ >= 127) {
+            lv_textarea_add_text(area_, found_ == 0 ? "No I2C devices found" : "done\n");
+            hal::log::info("I2C", "scan done: %d found, %d unknown", found_, unknown_);
+            scanning_ = false;
+        }
+    }
+
 private:
 public:
     // 单例访问：onEnter 与事件回调操作同一个对象。
@@ -66,34 +101,21 @@ private:
     static void scan_cb(lv_event_t*) { instance().scan(); }
 
     void scan() {
+        if (scanning_) return;
+        lv_textarea_set_text(area_, "");
         lv_textarea_add_text(area_, "Scanning...\n");
-        int found = 0;
-        int unknown = 0;
-        for (uint8_t addr = 1; addr < 127; addr++) {
-            drivers::i2c_scanner::begin();
-            uint8_t error = 0;
-            drivers::i2c_scanner::probe(addr, &error);
-            char buf[24];
-            if (error == 0) {
-                lv_textarea_add_text(area_, "I2C device address 0x");
-                if (addr < 16) lv_textarea_add_text(area_, "0");
-                snprintf(buf, sizeof(buf), "%X\n", addr);
-                lv_textarea_add_text(area_, buf);
-                found++;
-            } else if (error == 4) {
-                unknown++;
-                lv_textarea_add_text(area_, "Unknown error at address 0x");
-                if (addr < 16) lv_textarea_add_text(area_, "0");
-                snprintf(buf, sizeof(buf), "%X\n", addr);
-                lv_textarea_add_text(area_, buf);
-            }
-        }
-        lv_textarea_add_text(area_, found == 0 ? "No I2C devices found" : "done\n");
-        hal::log::info("I2C", "scan done: %d found, %d unknown", found, unknown);
+        scanning_ = true;
+        nextAddr_ = 1;
+        found_ = 0;
+        unknown_ = 0;
     }
 
     lv_obj_t* area_ = nullptr;
     lv_obj_t* scanBtn_ = nullptr;
+    bool scanning_ = false;
+    int nextAddr_ = 1;
+    int found_ = 0;
+    int unknown_ = 0;
 };
 
 } // namespace
