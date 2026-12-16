@@ -1,5 +1,6 @@
 /**
- * Exlink PC 仿真 —— LEDC 通道状态
+ * @file sim_ledc.cpp
+ * @brief Exlink PC 仿真的 LEDC 通道状态记录。
  */
 #include "esp32-hal-ledc.h"
 
@@ -15,7 +16,7 @@ std::map<int, ChannelState>& channels() {
 }
 
 void note(int ch, uint32_t duty) {
-    /* 蜂鸣器通道在 pins.h 里是 1，占空比非 0 表示正在响 */
+    // 蜂鸣器通道在 pins.h 中为 1，占空比非 0 表示正在发声。
     static uint32_t lastDuty = 0xFFFFFFFF;
     if (duty == lastDuty) return;
     lastDuty = duty;

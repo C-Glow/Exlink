@@ -1,9 +1,10 @@
 /**
- * Exlink PC 仿真 —— PCNT 计数器模型
+ * @file sim_pcnt.cpp
+ * @brief Exlink PC 仿真的 PCNT 计数器模型。
  *
  * 硬件语义：计数器持续累加脉冲，pcnt_counter_clear() 才清零。
- * 固件频率计的做法是「每 125ms 读一次计数值 ×8 再清零」，
- * 因此这里必须实现成累积值而不是增量，否则读数会小两个数量级。
+ * 固件频率计每 125ms 读取一次计数值、乘 8 后清零，因此这里必须实现为累积值
+ * 而非增量，否则读数会小两个数量级。
  */
 #include <cstdint>
 #include <cstdio>
@@ -13,14 +14,13 @@
 
 namespace {
 
-double  g_acc      = 0.0; /* 未取整的累积脉冲 */
-int32_t g_count    = 0;   /* 已取整、对外可见的计数 */
+double  g_acc      = 0.0; ///< 未取整的累积脉冲
+int32_t g_count    = 0;   ///< 已取整、对外可见的计数
 double  g_lastTime = -1.0;
 bool    g_paused   = false;
 
 void accumulate() {
-    /* 用仿真时钟而不是真实时间：快进模式下真实时间不流逝，
-     * 但频率计必须照常累加脉冲，否则读数恒为 0。 */
+    // 使用仿真时钟：快进模式下真实时间几乎不流逝，频率计仍须照常累加脉冲。
     double now = sim::clock_seconds();
     if (g_lastTime < 0) {
         g_lastTime = now;
@@ -47,7 +47,7 @@ bool debug_on() {
 
 } // namespace
 
-/* 供 driver/pcnt.h 调用 */
+/// @brief 读取当前累积计数，供 driver/pcnt.h 调用。
 int16_t sim_pcnt_take(void) {
     accumulate();
     if (debug_on()) {
@@ -58,6 +58,7 @@ int16_t sim_pcnt_take(void) {
     return (int16_t)g_count;
 }
 
+/// @brief 清零累积脉冲。
 void sim_pcnt_clear(void) {
     accumulate();
     if (debug_on()) {
@@ -68,6 +69,7 @@ void sim_pcnt_clear(void) {
     g_acc   = 0.0;
 }
 
+/// @brief 暂停或恢复脉冲累积。
 void sim_pcnt_pause(bool paused) {
     accumulate();
     g_paused = paused;

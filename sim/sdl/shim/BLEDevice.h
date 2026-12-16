@@ -1,12 +1,11 @@
 #pragma once
 /**
- * Exlink PC 仿真 —— BLE 替身（BLEDevice / BLEServer / BLEService / BLECharacteristic）
+ * @file BLEDevice.h
+ * @brief Exlink PC 仿真的 BLE 替身（BLEDevice / BLEServer / BLEService / BLECharacteristic）。
  *
- * bluetooth 在 PC 上不存在，但 BLE 无线串口 App 与服务逻辑本身是纯状态机，
- * 因此这里按 Arduino-ESP32 的 BLE API 形状给一个最小实现：
- *   - 服务/特征值注册正常走一遍（UUID 打日志）
- *   - 连接状态由 sim::ble_connected() 决定，按 F2 可切换
- *   - 特征值写入的回调链路保留，方便把「手机发来的数据」注入进来
+ * PC 上没有蓝牙硬件，但 BLE 无线串口 App 与服务是纯状态机，因此按 Arduino-ESP32
+ * 的 BLE API 提供最小实现：服务/特征值注册照常执行（UUID 写日志），连接状态按 F2
+ * 切换，并保留特征值写入回调链路以便注入手机侧数据。
  */
 #include <Arduino.h>
 #include <cstdint>
@@ -22,7 +21,7 @@ class BLEServer;
 class BLEService;
 class BLEAdvertising;
 
-/* ---------------------------- 回调基类 ---------------------------- */
+// ---------------------------- 回调基类 ----------------------------
 
 class BLEServerCallbacks {
 public:
@@ -49,13 +48,13 @@ protected:
     std::string uuid_;
 };
 
-/* 2902 = CCCD（客户端特征配置），真机上用于开关通知 */
+/** @brief 2902 = CCCD（客户端特征配置），真机上用于开关通知。 */
 class BLE2902 : public BLEDescriptor {
 public:
     BLE2902() : BLEDescriptor("00002902-0000-1000-8000-00805f9b34fb") {}
 };
 
-/* ---------------------------- 特征值 ---------------------------- */
+// ---------------------------- 特征值 ----------------------------
 
 class BLECharacteristic {
 public:
@@ -87,7 +86,7 @@ public:
     bool notify() { return props_ & PROPERTY_NOTIFY; }
     bool indicate() { return props_ & PROPERTY_INDICATE; }
 
-    /* 仿真注入：模拟手机写入 */
+    /** @brief 仿真注入：模拟手机写入数据并触发 onWrite 回调。 */
     void simWrite(const std::string& data) {
         value_ = data;
         if (cb_) cb_->onWrite(this);
@@ -101,7 +100,7 @@ private:
     std::vector<BLEDescriptor*> descriptors_;
 };
 
-/* ---------------------------- 服务 ---------------------------- */
+// ---------------------------- 服务 ----------------------------
 
 class BLEService {
 public:
@@ -125,7 +124,7 @@ private:
     std::vector<std::unique_ptr<BLECharacteristic>> chars_;
 };
 
-/* ---------------------------- 广播 ---------------------------- */
+// ---------------------------- 广播 ----------------------------
 
 class BLEAdvertising {
 public:
@@ -135,7 +134,7 @@ public:
     void addServiceUUID(const char*) {}
 };
 
-/* ---------------------------- 服务器 ---------------------------- */
+// ---------------------------- 服务器 ----------------------------
 
 class BLEServer {
 public:
@@ -164,7 +163,7 @@ private:
     std::vector<std::unique_ptr<BLEService>> services_;
 };
 
-/* ---------------------------- 设备 ---------------------------- */
+// ---------------------------- 设备 ----------------------------
 
 class BLEDevice {
 public:

@@ -1,16 +1,10 @@
 /**
- * Exlink PC 仿真 —— 布局检查器
+ * @file layout_check.cpp
+ * @brief Exlink PC 仿真的布局检查器。
  *
- * 目的：把「UI 看着不对」变成可断言的结论，而不是靠肉眼。
- * 检测两类问题：
- *   1. 越界：控件超出父容器（最常见的是超出 320x240 屏幕）
- *   2. 重叠：同一父容器下两个控件的矩形相交（文字压图标、文字压文字）
- *
- * 判定规则：
- *   - 只在「兄弟控件」之间判重叠（不同父级的控件天然可以嵌套）
- *   - 忽略 1px 级别的擦边（浮点与像素取整误差）
- *   - 可滚动容器内的子对象允许超出容器（内容超出时 LVGL 会产生滚动）
- *   - 容器类控件之间不判重叠（多为有意嵌套）
+ * 将「UI 看着不对」转为可断言结论：越界（控件超出父容器或 320x240 屏幕）与重叠。
+ * 重叠只检查同一父级下的兄弟控件，忽略 1px 级取整擦边；可滚动容器内的后代允许
+ * 超出容器（LVGL 会滚动），容器之间允许重叠（多为有意嵌套）。
  */
 #include "layout_check.h"
 
@@ -22,7 +16,7 @@
 
 namespace {
 
-/* ---- 控件类型名（LVGL 8.2 的 lv_obj_class_t 没有 name 字段，只能逐类匹配） ---- */
+// LVGL 8.2 的 lv_obj_class_t 没有 name 字段，只能逐类匹配以得到可读类型名。
 const char* type_name(lv_obj_t* obj) {
     if (obj == lv_scr_act()) return "screen";
     if (lv_obj_check_type(obj, &lv_label_class)) return "label";
@@ -40,7 +34,7 @@ const char* type_name(lv_obj_t* obj) {
     return "obj";
 }
 
-/* ---- 控件的可见文本（用于报告里说清是谁压了谁） ---- */
+// 可见文本用于报告中指明具体是哪个控件重叠或越界。
 std::string visible_text(lv_obj_t* obj) {
     if (lv_obj_check_type(obj, &lv_label_class)) {
         const char* t = lv_label_get_text(obj);
@@ -80,7 +74,7 @@ Rect coords_of(lv_obj_t* obj) {
     return r;
 }
 
-/* 两个矩形相交的面积（>0 才算真重叠） */
+// 两个矩形相交的像素面积，>0 才算重叠。
 int overlap_area(const Rect& a, const Rect& b) {
     int ox = (a.x2 < b.x2 ? a.x2 : b.x2) - (a.x1 > b.x1 ? a.x1 : b.x1) + 1;
     int oy = (a.y2 < b.y2 ? a.y2 : b.y2) - (a.y1 > b.y1 ? a.y1 : b.y1) + 1;
@@ -91,13 +85,13 @@ int overlap_area(const Rect& a, const Rect& b) {
 int  g_outOfBounds = 0;
 int  g_overlaps    = 0;
 
-/* 可滚动容器里的内容允许超出容器（会变成滚动），不算 bug */
+// 可滚动容器内的内容超出容器会转为滚动，不算越界。
 bool is_scrollable(lv_obj_t* obj) {
     return lv_obj_has_flag(obj, LV_OBJ_FLAG_SCROLLABLE) &&
            lv_obj_check_type(obj, &lv_obj_class) && !lv_obj_check_type(obj, &lv_label_class);
 }
 
-/* 收集一个对象的兄弟矩形（同一父级） */
+// 检查同一父级下所有兄弟控件之间的重叠。
 void check_siblings(lv_obj_t* parent) {
     uint32_t n = lv_obj_get_child_cnt(parent);
     for (uint32_t i = 0; i < n; i++) {
@@ -112,16 +106,15 @@ void check_siblings(lv_obj_t* parent) {
             int area = overlap_area(ra, rb);
             if (area <= 0) continue;
 
-            /* 擦边不算重叠：任一方向重叠不足 2px 视为取整误差 */
+            // 任一方向重叠不足 2px 视为取整误差，不算重叠。
             int ox = (ra.x2 < rb.x2 ? ra.x2 : rb.x2) - (ra.x1 > rb.x1 ? ra.x1 : rb.x1) + 1;
             int oy = (ra.y2 < rb.y2 ? ra.y2 : rb.y2) - (ra.y1 > rb.y1 ? ra.y1 : rb.y1) + 1;
             if (ox < 2 || oy < 2) continue;
 
-            /* 容器类控件天然包含子控件，但这里比的是兄弟，不受影响；
-             * 例外：滚动容器（panel_）与它的兄弟重叠属于正常嵌套，忽略。 */
+            // 容器之间重叠多为有意嵌套（如滚动面板与其兄弟），忽略。
             bool aIsContainer = lv_obj_check_type(a, &lv_obj_class) && !lv_obj_check_type(a, &lv_label_class);
             bool bIsContainer = lv_obj_check_type(b, &lv_obj_class) && !lv_obj_check_type(b, &lv_label_class);
-            if (aIsContainer && bIsContainer) continue; /* 两个容器重叠：多为有意嵌套 */
+            if (aIsContainer && bIsContainer) continue;
 
             g_overlaps++;
             printf("[LAYOUT] OVERLAP  %s%s (%d,%d,%dx%d)  <->  %s%s (%d,%d,%dx%d)  交集 %dpx2\n",
@@ -136,9 +129,7 @@ void check_siblings(lv_obj_t* parent) {
 void walk(lv_obj_t* obj, int depth, lv_obj_t* parent, bool inScrollable) {
     Rect r = coords_of(obj);
 
-    /* 越界检查：控件超出父容器。
-     * 可滚动容器里的内容允许超出（内容超出时 LVGL 会产生滚动，属设计）。
-     * 豁免要沿祖先链传递：滚动容器里的孙对象（图标、标签）同样允许超出。 */
+    // 可滚动容器的豁免须沿祖先链传递：其孙对象（图标、标签）同样允许超出。
     bool parentScrollable = inScrollable || (parent && is_scrollable(parent));
     if (parent && !parentScrollable) {
         Rect p = coords_of(parent);
@@ -152,7 +143,7 @@ void walk(lv_obj_t* obj, int depth, lv_obj_t* parent, bool inScrollable) {
         }
     }
 
-    /* 屏幕越界：可滚动容器内的内容不算（滚出去是正常的） */
+    // 可滚动容器内的内容滚出屏幕是正常行为，不计为越界。
     if (obj != lv_scr_act() && !parentScrollable) {        if (r.x1 < 0 || r.y1 < 0 || r.x2 > 319 || r.y2 > 239) {
             g_outOfBounds++;
             printf("[LAYOUT] SCREEN %*s%s%s (%d,%d,%dx%d) 超出 320x240 屏幕\n", depth * 2, "",

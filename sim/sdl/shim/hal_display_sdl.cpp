@@ -1,10 +1,10 @@
 /**
- * Exlink PC 仿真 —— display HAL 实现（SDL3 后端）
+ * @file hal_display_sdl.cpp
+ * @brief Exlink PC 仿真的 display HAL 实现（SDL3 后端）。
  *
- * 与真机 src/hal/display.cpp 的分工完全一致：
- *   - 注册一个 LVGL 显示驱动（320x240 / RGB565）和一个指针输入（鼠标当手指）
- *   - 再注册一个键盘输入（方向键 / 空格当三向按键），供 App 里的 lv_group 使用
- * 区别只有底层：真机推 TFT_eSPI，仿真把帧缓冲贴到 SDL 纹理上。
+ * 与 src/hal/display.cpp 分工一致：注册 LVGL 显示驱动（320x240 / RGB565）、
+ * 指针输入（鼠标当手指）与键盘输入（方向键 / 空格当三向按键）；区别仅在输出，
+ * 真机推 TFT_eSPI，仿真把帧缓冲贴到 SDL 纹理。
  */
 #include "hal/display.h"
 
@@ -27,61 +27,53 @@ SDL_Renderer* g_ren     = nullptr;
 SDL_Texture*  g_tex     = nullptr;
 int           g_scale   = 2;
 
-/* 显示帧缓冲：LVGL 每次只重绘「脏区域」，这里合成成一张完整画面 */
+// LVGL 每次只重绘脏区域，这里合成一整帧。
 lv_color_t g_fb[SCREEN_W * SCREEN_H];
 
-/* 脏标记：LVGL 真正重绘过才需要把帧缓冲传进 GPU 纹理。
- * 静态界面（无动画、无输入）时整帧可以跳过 150KB 的上传。 */
+// 静态界面（无动画、无输入）时可跳过每帧 150KB 的纹理上传。
 bool g_screenDirty = false;
 
-/* 累计重绘像素：verify.sh 用它断言"这次交互没有引发整块重绘" */
+// 累计重绘像素，verify.sh 用它断言某次交互没有触发整块重绘。
 uint64_t g_flushedPx = 0;
 
-/* 是否跳过事件等待（无人值守跑帧时用：既要尽快出帧，又不能空转烧 CPU） */
+// 无人值守跑帧时跳过事件等待，兼顾尽快出帧与避免空转。
 bool g_skipEventWait = false;
 
-/* 无人值守快进模式：不等 vsync，只为尽快出帧 */
+// 无人值守快进模式：不等 vsync。
 bool g_fastMode = false;
 
-/* 目标帧间隔（微秒）。默认 60Hz，可用 --fps 调整。
- * D3D11 窗口模式 present 立即返回，得自己限速，否则会飙到 197fps 并撕裂。 */
+// 目标帧间隔（微秒），默认 60Hz，可用 --fps 调整。D3D11 窗口模式下 present
+// 立即返回，必须自行限速，否则会飙到 197fps 并撕裂。
 uint64_t g_frameBudgetUs = 1000000ull / 60ull;
 
-/* LVGL 的绘制缓冲必须与显示缓冲分开。
- * 若把 g_fb 直接当 draw_buf（单缓冲自绘），LVGL 会先把脏区域画到缓冲起始处，
- * flush 再拷回 g_fb 的对应坐标 —— 源与目标重叠，画面就会错位重影。 */
+// 绘制缓冲必须与 g_fb 分开：若共用，LVGL 先把脏区域画到缓冲起始处再 flush 回
+// g_fb 对应坐标，源与目标重叠会造成错位重影。
 static lv_color_t         g_draw_buf_mem[SCREEN_W * 40];
 static lv_disp_draw_buf_t g_draw_buf;
 static lv_disp_drv_t      g_disp_drv;
 static lv_indev_drv_t     g_touch_drv;
 
-/* 输入状态：鼠标 */
+// 输入状态：鼠标
 int  g_touchX = 0;
 int  g_touchY = 0;
 bool g_touchDown = false;
 
-/* 单调墙钟（微秒），用于分段计时与输入延迟测量 */
+// 单调墙钟（微秒），用于分段计时与输入延迟测量。
 uint64_t now_us() {
     return SDL_GetTicksNS() / 1000ull;
 }
 
 /**
- * 触摸事件队列：解决「按下+松开发生在同一帧 → LVGL 只看到松开 → 点击丢失」。
+ * @brief 触摸事件队列中的单个事件。
  *
- * LVGL 8 的 indev 是按固定周期（LV_INDEV_DEF_READ_PERIOD = 8ms）轮询的，
- * 一帧（16ms）内到达的多个事件会被合并成最后一个状态。
- * 真实鼠标的一次快速点击（下+抬 < 16ms）就会因此被吞掉。
- *
- * 这里把按下/抬起排进队列，每帧只消费一个事件，
- * 保证 LVGL 至少能完整看到「按下」和「抬起」两个状态。
- *
- * 每个事件自带到达时刻，输入延迟才能按「这个事件」而不是
- * 「最近一次移动」来算。
+ * LVGL 8 的 indev 按 8ms 周期轮询，同一 16ms 帧内到达的多个事件会被合并成最后
+ * 一个状态，快速点击（下+抬 < 16ms）会被吞掉。按下/抬起入队并每帧只消费一个，
+ * 保证 LVGL 至少能看到完整的按下与抬起；自带到达时刻用于按事件计算输入延迟。
  */
 struct TouchEvent {
     int      x, y;
     bool     down;
-    uint64_t at;   /* 到达时刻（now_us） */
+    uint64_t at;   ///< 到达时刻（now_us）
 };
 static constexpr int kTouchQueueSize = 16;
 TouchEvent g_touchQueue[kTouchQueueSize];
@@ -89,7 +81,7 @@ int         g_tqHead = 0, g_tqTail = 0;
 
 void push_touch(int x, int y, bool down) {
     int next = (g_tqTail + 1) % kTouchQueueSize;
-    if (next == g_tqHead) return; /* 队列满，丢弃最老的 */
+    if (next == g_tqHead) return;  // 队列满，丢弃新事件。
     g_touchQueue[g_tqTail] = {x, y, down, now_us()};
     g_tqTail = next;
 }
@@ -101,39 +93,35 @@ bool pop_touch(TouchEvent& out) {
     return true;
 }
 
-/* 输入状态：键盘（三向键映射） */
+// 输入状态：键盘（三向键映射）
 uint32_t g_key = 0;
 bool     g_keyDown = false;
 
-/* 一次按键脉冲（供脚本注入用） */
+// 一次按键脉冲（供脚本注入用）
 uint32_t g_pulseKey = 0;
 int      g_pulseFrames = 0;
 
-/* ==================== 输入延迟测量 ====================
- * 流畅度不只是帧率，更要看「按下鼠标 → 界面响应」的延迟。
- * 这里记录事件到达时刻与 LVGL 实际消费该事件时刻的差值。
- */
-uint64_t g_touchLagUs   = 0;   /* 事件到 LVGL 读到的延迟 */
-uint32_t g_touchLagN    = 0;   /* 采样数 */
-uint32_t g_touchLagMax = 0;   /* 最大延迟 */
+// 流畅度还取决于「按下鼠标 → 界面响应」的延迟：
+// 记录事件到达时刻与 LVGL 实际消费该事件时刻的差值。
+uint64_t g_touchLagUs   = 0;   ///< 事件到 LVGL 读到的延迟
+uint32_t g_touchLagN    = 0;   ///< 采样数
+uint32_t g_touchLagMax = 0;    ///< 最大延迟
 
-/* ---------------- 帧率与耗时统计 ----------------
- * 目的：帧率不达标时能立刻分辨是「LVGL 画得慢」「上传纹理慢」
- * 还是「等待 vsync」。每帧分段计时，运行结束时输出。 */
+// 帧率不达标时需区分是 LVGL 绘制、纹理上传还是等待 vsync，故每帧分段计时。
 struct FrameStats {
     uint32_t frames    = 0;
-    uint32_t lvglUs    = 0;  /* lv_timer_handler 累计 */
-    uint32_t uploadUs  = 0;  /* SDL_UpdateTexture 累计 */
-    uint32_t presentUs = 0;  /* RenderPresent 累计 */
-    uint32_t eventUs   = 0;  /* SDL_PollEvent 累计 */
-    uint32_t totalUs   = 0;  /* 整帧墙钟 */
+    uint32_t lvglUs    = 0;  ///< lv_timer_handler 累计
+    uint32_t uploadUs  = 0;  ///< SDL_UpdateTexture 累计
+    uint32_t presentUs = 0;  ///< RenderPresent 累计
+    uint32_t eventUs   = 0;  ///< SDL_PollEvent 累计
+    uint32_t totalUs   = 0;  ///< 整帧墙钟
     uint32_t minFrameUs = 0xFFFFFFFF;
     uint32_t maxFrameUs = 0;
     uint64_t lastReport = 0;
 };
 FrameStats g_stats;
 
-/* 每 2 秒输出一次统计 */
+// 每 2 秒输出一次统计。
 void report_stats(bool final) {
     uint64_t t = SDL_GetTicks();
     if (!final && t - g_stats.lastReport < 2000) return;
@@ -160,7 +148,7 @@ void report_stats(bool final) {
     printf("\n");
     fflush(stdout);
 
-    /* 保留累计值，便于多次观察趋势 */
+    // 清零区间计数，便于分段观察趋势。
     g_stats.frames = 0;
     g_stats.lvglUs = g_stats.uploadUs = g_stats.presentUs = g_stats.eventUs = g_stats.totalUs = 0;
     g_stats.minFrameUs = 0xFFFFFFFF;
@@ -170,7 +158,8 @@ void report_stats(bool final) {
     g_touchLagMax = 0;
 }
 
-/* 处理单个 SDL 事件。返回 false 表示要退出主循环。 */
+/// @brief 处理单个 SDL 事件。
+/// @return 返回 false 表示要退出主循环。
 bool handle_event(const SDL_Event& ev) {
     switch (ev.type) {
     case SDL_EVENT_QUIT:
@@ -193,7 +182,7 @@ bool handle_event(const SDL_Event& ev) {
     }
 
     case SDL_EVENT_MOUSE_WHEEL: {
-        /* 滚轮 = 三向键的上/下（列表翻页） */
+        // 滚轮映射为三向键的右/左，用于列表翻页。
         sim_push_key(ev.wheel.y > 0 ? Key::RIGHT : Key::LEFT);
         break;
     }
@@ -212,13 +201,13 @@ bool handle_event(const SDL_Event& ev) {
         case SDLK_RETURN:
         case SDLK_SPACE:
             g_key = LV_KEY_ENTER; g_keyDown = down; break;
-        default: break; /* 其余按键交给 sim_main 的全局快捷键 */
+        default: break;  // 其余按键交给 sim_main 的全局快捷键。
         }
         break;
     }
 
     case SDL_EVENT_WINDOW_RESIZED:
-        /* 保持整数倍缩放，像素不糊 */
+        // 保持整数倍缩放，避免像素模糊。
         if (ev.window.data1 > 0 && ev.window.data2 > 0) {
             int s = ev.window.data1 / (int)SCREEN_W;
             if (s < 1) s = 1;
@@ -236,11 +225,9 @@ void flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
     int w = area->x2 - area->x1 + 1;
     int h = area->y2 - area->y1 + 1;
 
-    /* 逐行整块拷贝：原来每个像素都做一次边界判断，
-     * 一帧 320x240 就是 76800 次分支。这里只在行级别判断，
-     * 完整覆盖的行直接 memcpy，能快一个量级。 */
+    // 逐行判断边界并整行 memcpy，避免 320x240 每像素判断带来的 76800 次分支。
     if (area->x1 >= 0 && area->x2 < (int)SCREEN_W) {
-        /* 整块都在屏幕内（常见情况） */
+        // 整块都在屏幕宽度内（常见情况）。
         for (int y = 0; y < h; y++) {
             int dy = area->y1 + y;
             if (dy < 0 || dy >= (int)SCREEN_H) {
@@ -251,7 +238,7 @@ void flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
             px += w;
         }
     } else {
-        /* 有横向溢出：裁剪后逐行拷贝 */
+        // 有横向溢出时裁剪后逐行拷贝。
         int x0 = area->x1 < 0 ? 0 : area->x1;
         int x1 = area->x2 >= (int)SCREEN_W ? (int)SCREEN_W - 1 : area->x2;
         int skip = x0 - area->x1;
@@ -264,7 +251,7 @@ void flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
         }
     }
 
-    g_screenDirty = true; /* 通知外层：这一帧画面变了，需要上传纹理 */
+    g_screenDirty = true;
     g_flushedPx += (uint64_t)w * (uint64_t)h;
     if (getenv("EXLINK_FLUSH_TRACE")) {
         printf("[flush] t=%u %dx%d area=(%d,%d)-(%d,%d)\n", (unsigned)lv_tick_get(), w, h, area->x1, area->y1, area->x2, area->y2);
@@ -272,16 +259,11 @@ void flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t* px) {
     lv_disp_flush_ready(drv);
 }
 
-/* ---- 滑动脚本 ----
- * 一次滑动 = 按下 → 若干次移动 → 松开。
- *
- * 推进放在 touch_read_cb 里，而不是每帧推进一次：
- * LVGL 的 indev 读取周期是 8ms，而一帧是 16ms，所以一帧内 read_cb 会被调用两次。
- * 如果每帧只更新一次触摸位置，第二次读取拿到的 vect 为 0，
- * LVGL 的 indev_gesture() 会把 gesture_sum 清零（0 小于 gesture_min_velocity），
- * 导致手势永远攒不到 gesture_limit，向右滑动被当成普通点击。
- * 真机不会这样——CST816T 每次采样都读到手指的新位置。
- * 所以这里与真机对齐：每次 read_cb 推进一次。 */
+// 滑动脚本：一次滑动 = 按下 → 若干次移动 → 松开。
+// 必须在 touch_read_cb 中推进而非每帧一次：LVGL indev 每 8ms 读取，一帧 16ms
+// 会调用两次 read_cb；若每帧只更新一次，第二次读到的 vect 为 0，indev_gesture()
+// 会清零 gesture_sum，手势永远攒不到 gesture_limit 而被当成点击。
+// 真机 CST816T 每次采样都能读到手指新位置，这里与真机保持一致。
 struct SwipeState {
     int  fromX, fromY, toX, toY, steps;
     int  step;
@@ -306,7 +288,7 @@ static void swipe_advance() {
 }
 
 void touch_read_cb(lv_indev_drv_t*, lv_indev_data_t* data) {
-    swipe_advance();  /* 手指每次被采样都前进一小步（与真机一致） */
+    swipe_advance();  // 每次采样推进一小步，与真机一致。
     data->point.x = (lv_coord_t)g_touchX;
     data->point.y = (lv_coord_t)g_touchY;
     data->state   = g_touchDown ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
@@ -314,7 +296,7 @@ void touch_read_cb(lv_indev_drv_t*, lv_indev_data_t* data) {
 
 void keypad_read_cb(lv_indev_drv_t*, lv_indev_data_t* data) {
     if (g_pulseFrames > 0) {
-        /* 脚本注入的短脉冲：按下 N 个读取周期后自动松开 */
+        // 脚本注入的短脉冲：按下 N 个读取周期后自动松开。
         data->state = LV_INDEV_STATE_PR;
         data->key   = g_pulseKey;
         if (--g_pulseFrames == 0) g_pulseKey = 0;
@@ -326,7 +308,7 @@ void keypad_read_cb(lv_indev_drv_t*, lv_indev_data_t* data) {
 
 } // namespace
 
-/* ============================== 对外接口 ============================== */
+// ------------------------------ 对外接口 ------------------------------
 
 void init() {
     if (g_win) return;
@@ -343,10 +325,8 @@ void init() {
         return;
     }
 
-    /* 渲染器：优先硬件加速（Direct3D11），否则退回软件渲染。
-     * 传 nullptr 让 SDL 自己选是不行的 —— 它可能选到 software 渲染器，
-     * 而软件渲染器**不支持 vsync**，SDL_SetRenderVSync 会静默失败，
-     * 结果就是主循环空转到 120fps，画面还在撕裂。 */
+    // 显式优先 Direct3D11：让 SDL 自选可能落到不支持 vsync 的 software 渲染器，
+    // SDL_SetRenderVSync 会静默失败，主循环空转到 120fps 且画面撕裂。
     const char* drivers[] = {"direct3d11", "opengl", nullptr};
     for (int i = 0; drivers[i]; i++) {
         g_ren = SDL_CreateRenderer(g_win, drivers[i]);
@@ -357,8 +337,7 @@ void init() {
         return;
     }
     const char* rname = SDL_GetRendererName(g_ren);
-    /* 快进模式（出图 / CI）关掉 vsync：否则 RenderPresent 会等刷新率，
-     * 跑 200 帧要 3 秒多，没意义。 */
+    // 快进模式（出图 / CI）关闭 vsync，否则 RenderPresent 等刷新率会拖慢出图。
     if (!SDL_SetRenderVSync(g_ren, g_fastMode ? 0 : 1)) {
         fprintf(stderr, "[sim] vsync not active (renderer=%s): %s\n", rname ? rname : "?",
                 SDL_GetError());
@@ -371,9 +350,8 @@ void init() {
 
     memset(g_fb, 0, sizeof(g_fb));
 
-    /* ---- LVGL 显示驱动 ----
-     * 绘制缓冲用独立的 40 行小缓冲（真机也是 SCREEN_H/2），
-     * flush 时再合到 g_fb 上，模拟 SPI 分块刷屏的行为。 */
+    // 绘制缓冲用独立的 40 行小缓冲（真机也是 SCREEN_H/2），flush 时再合到 g_fb，
+    // 以模拟 SPI 分块刷屏的行为。
     lv_init();
     lv_disp_draw_buf_init(&g_draw_buf, g_draw_buf_mem, nullptr,
                           SCREEN_W * 40);
@@ -384,13 +362,13 @@ void init() {
     g_disp_drv.draw_buf = &g_draw_buf;
     lv_disp_drv_register(&g_disp_drv);
 
-    /* ---- 指针输入（鼠标 = 手指） ---- */
+    // 指针输入：鼠标 = 手指。
     lv_indev_drv_init(&g_touch_drv);
     g_touch_drv.type    = LV_INDEV_TYPE_POINTER;
     g_touch_drv.read_cb = touch_read_cb;
     lv_indev_drv_register(&g_touch_drv);
 
-    /* ---- 键盘输入（方向键 / 空格 = 三向按键） ---- */
+    // 键盘输入：方向键 / 空格 = 三向按键。
     static lv_indev_drv_t key_drv;
     lv_indev_drv_init(&key_drv);
     key_drv.type    = LV_INDEV_TYPE_KEYPAD;
@@ -413,20 +391,19 @@ void sim_set_touch(int x, int y, bool down) {
     g_touchX    = x < 0 ? 0 : (x >= (int)SCREEN_W ? (int)SCREEN_W - 1 : x);
     g_touchY    = y < 0 ? 0 : (y >= (int)SCREEN_H ? (int)SCREEN_H - 1 : y);
     g_touchDown = down;
-    /* 进队列，保证 LVGL 不会漏掉按下/抬起的中间状态 */
+    // 入队以保证 LVGL 不会漏掉按下/抬起的中间状态。
     push_touch(g_touchX, g_touchY, down);
 }
 
 void sim_swipe_begin(int fromX, int fromY, int toX, int toY, int steps) {
     g_swipe = SwipeState{fromX, fromY, toX, toY, steps, 0, true};
-    /* 第一步：按下起点 */
+    // 第一步：在起点按下。
     sim_set_touch(fromX, fromY, true);
     g_swipe.step = 1;
 }
 
 bool sim_swipe_step() {
-    /* 推进已经移到 touch_read_cb 里（每次 LVGL 采样前进一小步）。
-     * 这里只报告滑动是否还在进行，供调用方判断脚本状态。 */
+    // 推进已移到 touch_read_cb（每次 LVGL 采样前进一步），这里只报告滑动是否进行中。
     return g_swipe.active;
 }
 
@@ -485,46 +462,34 @@ void sim_screenshot(const char* path) {
     SDL_DestroySurface(surf);
 }
 
-/* 处理 SDL 事件 + 推一帧 LVGL + 呈现 */
+/// @brief 处理 SDL 事件、推进一帧 LVGL 并呈现，返回 false 表示收到退出事件。
 bool sim_pump() {
     if (!g_win) return false;
 
     uint64_t frameStart = now_us();
 
-    /* ---- 事件处理 ----
-     * 实测结论：
-     *   完全不等 → 197fps，但画面撕裂（present 不被 vsync 阻塞）；
-     *   等满一帧 → 65fps 稳定，但事件要多等 ~16ms，输入延迟 = 一整帧。
-     *
-     * 这里采用「事件零延迟 + 帧尾节流」：
-     *   1) 事件先处理（PollEvent 不阻塞）→ 输入延迟 ≈ 0；
-     *   2) present 之后按「下一帧边界」补齐剩余时间 → 帧率贴刷新率、不撕裂、不空转。
-     *
-     * D3D11 在窗口模式下 present 会立刻返回（vsync 由系统合成器异步处理），
-     * 所以限速必须自己做；用 SDL_Delay 到帧边界来让出 CPU。 */
+    // 事件零延迟 + 帧尾节流：实测完全不等会到 197fps 且撕裂；等满一帧则输入延迟
+    // 增加约 16ms。这里事件先用非阻塞 PollEvent 处理，present 后补齐到下一帧边界，
+    // 在 D3D11 窗口模式 present 立即返回的情况下仍能贴合刷新率、不撕裂、不空转。
     uint64_t t0 = now_us();
     SDL_Event ev;
     if (!g_skipEventWait && !g_fastMode) {
-        /* 不阻塞地取事件：有输入立刻处理，延迟最小 */
+        // 非阻塞取事件，有输入立刻处理以最小化延迟。
         while (SDL_PollEvent(&ev)) {
             if (!handle_event(ev)) return false;
         }
     }
     uint64_t t1 = now_us();
 
-    /* ---- 推进 LVGL ----
-     * 每帧先消费一个触摸事件（保证按下/抬起不会在同一帧被合并），
-     * 再跑 LVGL 定时器。
-     * dt 用真实墙钟差值，动画/定时器的时间轴才和真机一致。
-     * 上限 50ms：窗口被拖动/最小化时会有一次长间隔，
-     * 不钳制的话动画会「瞬移」，看起来像卡顿。 */
+    // 每帧先消费一个触摸事件（避免按下/抬起同帧被合并），再跑 LVGL 定时器。
+    // dt 用真实墙钟差值以保持动画/定时器时间轴；上限 50ms，避免窗口拖动或最小化
+    // 后的长间隔让动画「瞬移」。
     TouchEvent te;
     if (pop_touch(te)) {
         g_touchX    = te.x;
         g_touchY    = te.y;
         g_touchDown = te.down;
-        /* 输入延迟：事件到达 → 本帧被 LVGL 读到。
-         * 用事件自带的时间戳，不是「最近一次移动」的时间戳。 */
+        // 按事件自带时间戳计算输入延迟，而不是用最近一次移动的时间。
         uint64_t lag = now_us() - te.at;
         g_touchLagUs += (uint32_t)lag;
         g_touchLagN++;
@@ -536,20 +501,15 @@ bool sim_pump() {
     uint32_t dt  = s_last ? (now - s_last) : 16;
     if (dt > 50) dt = 50;
     s_last = now;
-    /* 快进模式：真实耗时几乎为 0，用固定 16ms 步进，
-     * 否则 LVGL 的定时器（动画、100ms 采样）永远走不到，截图会停在第 0 帧。 */
+    // 快进模式真实耗时几乎为 0，固定 16ms 步进，否则 LVGL 定时器走不到，截图停在初始帧。
     if (g_fastMode) dt = 16;
-    /* 快进模式：把这一帧的时长记到虚拟时钟上，
-     * 让 PCNT / ADC 这类「按时间推进」的模型照常工作。 */
+    // 把帧时长记到虚拟时钟，让 PCNT / ADC 等按时间推进的模型照常工作。
     if (g_fastMode) sim::clock_advance(dt);
     lv_tick_inc(dt);
     lv_timer_handler();
     uint64_t t2 = now_us();
 
-    /* ---- 上传 + 呈现 ----
-     * 关键优化：只有 LVGL 真的重绘过（flush_cb 置了 g_screenDirty）
-     * 才上传纹理。之前每帧都 SDL_UpdateTexture 整张 320x240 RGB565（150KB），
-     * 静态界面时这块完全是浪费。 */
+    // 仅当 LVGL 实际重绘过（flush_cb 置 g_screenDirty）才上传 150KB 的整帧纹理。
     if (g_tex && g_screenDirty) {
         g_screenDirty = false;
         SDL_UpdateTexture(g_tex, nullptr, g_fb, (int)SCREEN_W * 2);
@@ -564,13 +524,8 @@ bool sim_pump() {
     }
     uint64_t t4 = now_us();
 
-    /* ---- 帧尾节流 ----
-     * D3D11 窗口模式下 present 立即返回，帧率会飙到 197fps 并撕裂。
-     * 这里把每帧补齐到目标帧间隔（默认 60Hz），既不撕裂也不空转。
-     *
-     * 放在帧尾是关键：事件在帧首处理，输入延迟不受这个等待影响。
-     * 用 SDL_Delay 让出 CPU（不用忙等），避免占满一个核。
-     * SDL_Delay 粒度约 1ms，对 60Hz 来说误差 <6%，足够平滑。 */
+    // 帧尾节流到目标帧间隔（默认 60Hz），避开 D3D11 present 立即返回导致的撕裂与空转；
+    // 放在帧尾使帧首的事件处理不受等待影响。SDL_Delay 约 1ms 粒度，60Hz 下误差 <6%。
     if (!g_fastMode && !g_skipEventWait) {
         uint64_t spent = t4 - frameStart;
         if (spent < g_frameBudgetUs) {
@@ -580,7 +535,7 @@ bool sim_pump() {
     }
     uint64_t t5 = now_us();
 
-    /* ---- 统计 ---- */
+    // 帧耗时统计。
     uint32_t frameUs = (uint32_t)(t5 - frameStart);
     g_stats.frames++;
     g_stats.eventUs   += (uint32_t)(t1 - t0);

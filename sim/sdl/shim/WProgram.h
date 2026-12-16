@@ -1,4 +1,3 @@
 #pragma once
-/* INA.h 在 ARDUINO 未定义时会 include WProgram.h（老 Arduino IDE 的头）。
- * 仿真实质上就是 Arduino，这里直接转过去。 */
+/** @file WProgram.h @brief 兼容老 Arduino IDE 的入口，转发到 Arduino.h。 */
 #include <Arduino.h>

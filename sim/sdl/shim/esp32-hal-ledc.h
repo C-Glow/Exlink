@@ -1,17 +1,21 @@
 #pragma once
 /**
- * Exlink PC 仿真 —— LEDC（PWM/蜂鸣器）替身
+ * @file esp32-hal-ledc.h
+ * @brief Exlink PC 仿真的 LEDC（PWM / 蜂鸣器）替身。
  *
- * 真机上 ledcAttachChannel / ledcWriteChannel 走 ESP32 的 LEDC 外设；
- * 仿真里只记录通道状态，并把蜂鸣器动作打到控制台，方便确认「按键有响」。
+ * 真机经 ESP32 LEDC 外设输出 PWM；仿真只记录通道状态，并把蜂鸣器动作打到控制台，
+ * 便于确认按键是否有提示音。
  */
 #include <Arduino.h>
 #include <cstdint>
 #include <map>
 
 namespace sim_ledc {
+/** @brief 单个 LEDC 通道的配置与占空比。 */
 struct ChannelState { uint32_t freq = 0; uint8_t res = 0; uint32_t duty = 0; };
+/** @brief 返回通道状态表。 */
 std::map<int, ChannelState>& channels();
+/** @brief 记录蜂鸣器通道的占空比变化并输出日志。 */
 void note(int ch, uint32_t duty);
 } // namespace sim_ledc
 

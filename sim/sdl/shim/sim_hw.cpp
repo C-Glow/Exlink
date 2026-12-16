@@ -1,12 +1,10 @@
 /**
- * Exlink PC 仿真 —— 硬件模型实现
+ * @file sim_hw.cpp
+ * @brief Exlink PC 仿真的硬件模型实现。
  *
- * 这里把「一块 Exlink 板子」抽象成若干可运行的模型：
- *   - MCP4017 数字电位器：一个字节的位置，换算成数控电源输出电压
- *   - INA226 功率计：按真实寄存器协议（配置/标定/总线电压/电流/功率）应答
- *   - CST816T 触摸：只做地址应答（真实触摸走 SDL 鼠标，见 sim_main.cpp）
- *   - ADC / PCNT：正弦波与脉冲计数
- *   - 串口 RX 队列 + BLE 连接状态
+ * 将 Exlink 板抽象为可运行模型：MCP4017 电位器位置换算输出电压，INA226 按真实
+ * 寄存器协议应答，CST816T 仅做地址应答（触摸输入走 SDL 鼠标，见 sim_main.cpp），
+ * 并提供 ADC 正弦波、串口 RX 队列与 BLE 连接状态。
  */
 #include "sim_hw.h"
 
@@ -21,7 +19,7 @@
 
 namespace sim {
 
-/* ============================== 全局状态 ============================== */
+// ------------------------------ 全局状态 ------------------------------
 
 namespace {
 
@@ -33,15 +31,12 @@ struct I2CSlot {
 };
 std::map<uint8_t, I2CSlot> g_i2c;
 
-/* 数控电源状态 */
-uint8_t g_digipot = 0x2C; /* 默认 5V（与固件 potValue_ 初值一致） */
-bool    g_outputOn = true; /* 默认输出开启，仪表一进界面就有读数；F1 可关 */
+uint8_t g_digipot = 0x2C;   ///< 默认 5V，与固件 potValue_ 初值一致
+bool    g_outputOn = true;  ///< 默认开启输出，进入仪表即有读数，F1 可关
 
-/* 串口 */
 std::string g_serialRx;
 
-/* GPIO 电平表（引脚号 → 电平） */
-std::map<int, int> g_gpio;
+std::map<int, int> g_gpio;  ///< GPIO 电平表：引脚号 → 电平
 
 } // namespace
 
@@ -50,16 +45,15 @@ HwConfig& config() { return g_cfg; }
 void log_set_quiet(bool quiet) { g_quiet = quiet; }
 
 void log_raw(const char* s) {
-    /* 固件 Serial.print 的原文，属于噪声源 → 受 --quiet 控制 */
+    // 固件 Serial.print 原文属于噪声源，受 --quiet 控制。
     if (!s || g_quiet) return;
     fputs(s, stdout);
     fflush(stdout);
 }
 
 void log_line(const char* fmt, ...) {
-    /* --quiet 只压制固件自己的串口噪声（Serial.println 等），
-     * 带 [sim]/[digipot]/[ble]/[pcnt] 前缀的诊断行照常输出：
-     * 无人值守自检要靠它们断言，否则等于把证据一起关掉了。 */
+    // g_quiet 仅压制固件串口噪声；[sim]/[digipot]/[ble]/[pcnt] 等诊断行照常输出，
+    // 因为无人值守自检依赖这些行做断言。
     char buf[1024];
     va_list ap;
     va_start(ap, fmt);
@@ -71,12 +65,9 @@ void log_line(const char* fmt, ...) {
     fflush(stdout);
 }
 
-/* ============================ 仿真时钟 ============================
- * 正常模式：虚拟时钟 = 真实经过时间。
- * 快进模式（--fast）：真实时间几乎不流逝，但 PCNT / ADC 依赖「经过多久」，
- *   所以额外累加一个固定步长，让这些模型照常推进（否则频率计永远读 0）。
- */
-
+// ---------------------------- 仿真时钟 ----------------------------
+// 正常模式等于真实经过时间；--fast 下真实时间几乎不流逝，但 PCNT / ADC
+// 依赖经过的时间，因此额外累加固定步长，否则频率计永远读 0。
 static bool     g_fastClock = false;
 static uint32_t g_virtualMs = 0;
 
@@ -101,17 +92,17 @@ double clock_seconds() { return clock_ms() / 1000.0; }
 uint32_t now_ms() { return clock_ms(); }
 
 void sim_delay(uint32_t ms) {
-    /* 不真的睡：固件里的 delay 只是节奏控制，仿真里让出 CPU 即可 */
+    // 固件里的 delay 只用于节奏控制，仿真不阻塞等待。
     (void)ms;
 }
 
-/* ============================== 虚拟 I2C ============================== */
+// ------------------------------ 虚拟 I2C ------------------------------
 
 void i2c_attach(uint8_t addr, I2CDevice* dev) { g_i2c[addr].dev = dev; }
 
 uint8_t i2c_probe(uint8_t addr) {
     auto it = g_i2c.find(addr);
-    if (it == g_i2c.end() || !it->second.dev || !it->second.dev->present()) return 2; /* NACK */
+    if (it == g_i2c.end() || !it->second.dev || !it->second.dev->present()) return 2;  // NACK
     return 0;
 }
 
@@ -140,14 +131,13 @@ int i2c_addresses(uint8_t* out, int max) {
     return n;
 }
 
-/* ============================ 数控电源模型 ============================ */
+// ---------------------------- 数控电源模型 ----------------------------
 
 uint8_t board_digipot() { return g_digipot; }
 
 void board_set_digipot(uint8_t pos) { g_digipot = pos; }
 
-/* 电位器位置 → 输出电压：过 (potA,voltA) (potB,voltB) (potC,voltC) 的折线，
- * 位置越小电压越高（MCP4017 接在反馈网络里，阻值越小输出越高）。 */
+// 电位器位置到输出电压为过三个标定点的折线；MCP4017 在反馈网络里，阻值越小输出越高。
 double board_output_volts() {
     const HwConfig& c = g_cfg;
     struct P { double pos, volt; };
@@ -175,16 +165,12 @@ double board_load_amps() {
 bool board_output_enabled() { return g_outputOn; }
 void board_set_output(bool on) { g_outputOn = on; }
 
-/* ============================== 模拟量 ============================== */
+// ------------------------------ 模拟量 ------------------------------
 
 uint16_t adc_sample() {
-    /* 关键：不能用 wall clock 做相位。
-     * 固件每帧连续读 64 个样本（DSO），同一毫秒内 wall clock 不变，
-     * 采到的就是同一个点，波形会被压成一条直线。
-     * 真机上 ADC 是逐次转换的，因此这里用「采样序号」推进相位，
-     * 相当于给模型一个固定的 ADC 采样率。 */
-    /* 固件每帧读 64 点、约 60fps → 等效采样率 3840Hz。
-     * 取这个值，一屏 64 点正好覆盖 60Hz 正弦的一个周期，波形可见。 */
+    // 不能用 wall clock 做相位：固件每帧连续读 64 个样本，同一毫秒内时间不变，
+    // 波形会被压成直线。这里用采样序号推进相位，等效采样率取 64 点 × 60fps = 3840Hz，
+    // 使一屏 64 点正好覆盖 60Hz 正弦的一个周期。
     constexpr double kSampleRateHz = 3840.0;
     static uint64_t n = 0;
     double t = (double)(n++) / kSampleRateHz;
@@ -193,25 +179,25 @@ uint16_t adc_sample() {
     double noise = ((rand() % 1000) / 1000.0 - 0.5) * 30.0;
     double v     = g_cfg.adcOffset + g_cfg.adcAmplitude * sin(w) + noise;
 
-    /* 数控电源打开时，输入口也可能看到输出（板上互连） */
+    // 数控电源打开时，输入口也可能经板上互连看到输出。
     if (g_outputOn) v = v * 0.5 + (board_output_volts() / 36.0 * 4095.0) * 0.5;
     if (v < 0) v = 0;
     if (v > 4095) v = 4095;
     return (uint16_t)v;
 }
 
-/* ============================== GPIO ============================== */
+// ------------------------------ GPIO ------------------------------
 
 void gpio_write(int pin, int val) { g_gpio[pin] = val; }
 
 int gpio_read(int pin) {
-    /* 按键是接地式接法：仿真里没按就是 HIGH（上拉） */
+    // 按键为接地式接法，仿真中未按下时为 HIGH（上拉）。
     auto it = g_gpio.find(pin);
     if (it != g_gpio.end()) return it->second;
     return 1;
 }
 
-/* ============================== 串口 RX ============================== */
+// ------------------------------ 串口 RX ------------------------------
 
 int serial_available() { return (int)g_serialRx.size(); }
 
@@ -257,12 +243,12 @@ void serial_inject(const char* s) {
     g_serialRx += s;
 }
 
-/* =============================== BLE =============================== */
+// ------------------------------- BLE -------------------------------
 
 bool ble_connected() { return g_cfg.bleConnected; }
 void ble_set_connected(bool on) { g_cfg.bleConnected = on; }
 
-/* ============================ 环境变量 ============================ */
+// ---------------------------- 环境变量 ----------------------------
 
 static double env_num(const char* name, double def) {
     const char* v = getenv(name);

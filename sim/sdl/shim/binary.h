@@ -1,6 +1,10 @@
 #pragma once
-/* Arduino 的 binary.h：把 B0..B11111111 定义成二进制常量。
- * INA 库用 B111 / B00000111 写操作模式，ESP32 核心也提供这个头，仿真补齐。 */
+/**
+ * @file binary.h
+ * @brief Arduino binary.h 的兼容替身：将 B0..B11111111 定义为二进制常量。
+ *
+ * INA 库用 B111 等常量设置操作模式；ESP32 核心也提供该头文件，仿真补齐。
+ */
 #define B0 0b0
 #define B1 0b1
 #define B00 0b00

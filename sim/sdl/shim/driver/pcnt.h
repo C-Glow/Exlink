@@ -1,9 +1,10 @@
 #pragma once
 /**
- * Exlink PC 仿真 —— ESP32 PCNT（脉冲计数）替身
+ * @file pcnt.h
+ * @brief Exlink PC 仿真的 ESP32 PCNT（脉冲计数）替身。
  *
  * 语义与硬件一致：计数器持续累加，clear 才清零。
- * 实现在 sim/sdl/shim/sim_pcnt.cpp。
+ * 实现位于 sim/sdl/shim/sim_pcnt.cpp。
  */
 #include <cstdint>
 
@@ -16,6 +17,7 @@ enum { PCNT_PIN_NOT_USED = -1 };
 enum { PCNT_MODE_KEEP = 0, PCNT_MODE_REVERSE = 1, PCNT_MODE_DISABLE = 2 };
 enum { PCNT_COUNT_DIS = 0, PCNT_COUNT_INC = 1, PCNT_COUNT_DEC = 2 };
 
+/** @brief 单通道脉冲计数配置。 */
 typedef struct {
     int            pulse_gpio_num;
     int            ctrl_gpio_num;
@@ -27,7 +29,6 @@ typedef struct {
     pcnt_channel_t channel;
 } pcnt_config_t;
 
-/* 由 sim_pcnt.cpp 提供 */
 int16_t sim_pcnt_take(void);
 void    sim_pcnt_clear(void);
 void    sim_pcnt_pause(bool paused);

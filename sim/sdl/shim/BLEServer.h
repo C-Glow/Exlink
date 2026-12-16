@@ -1,7 +1,9 @@
 #pragma once
 /**
- * Exlink PC 仿真 —— BLE 头文件集合
- * 真正的实现都在 BLEDevice.h 里，这里按 Arduino-ESP32 的文件拆分布局补齐，
- * 使固件的 #include <BLEServer.h> / <BLEUtils.h> / <BLE2902.h> 原样可用。
+ * @file BLEServer.h
+ * @brief 转发到 BLEDevice.h 的兼容头。
+ *
+ * 实现集中在 BLEDevice.h，按 Arduino-ESP32 的头文件布局拆分，
+ * 使固件的 #include <BLEServer.h> 等原样可用。
  */
 #include "BLEDevice.h"

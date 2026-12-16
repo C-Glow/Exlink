@@ -1,5 +1,6 @@
 /**
- * Exlink PC 仿真 —— Serial 全局实例
+ * @file sim_serial.cpp
+ * @brief Exlink PC 仿真的 Serial 全局实例。
  */
 #include <Arduino.h>
 

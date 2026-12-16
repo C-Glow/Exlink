@@ -1,21 +1,15 @@
 /**
- * Exlink PC 仿真 —— 主入口
+ * @file sim_main.cpp
+ * @brief Exlink PC 仿真的主入口。
  *
- * 与固件 src/main.cpp 的启动流程一一对应：
- *   buzzer::init() → display::init() → 注册后台服务 → 服务 begin() → 开机动画 → 主菜单
- * 区别只在于 display::init() 背后是 SDL3 窗口而不是 TFT_eSPI。
+ * 启动流程与固件 src/main.cpp 对应：buzzer::init() → display::init() → 注册后台服务
+ * → 服务 begin() → 开机动画 → 主菜单；区别仅在 display::init() 背后是 SDL3 窗口。
  *
- * 运行期快捷键（只在仿真里存在，固件没有）：
- *   R          回到主菜单（等价于重新 start(home)）
- *   F1         数控电源输出开/关（影响 INA226 读数与 ADC 波形）
- *   F2         BLE 连接状态切换（无线串口界面会跟着变）
- *   F3         往串口 RX 注入一行测试数据（串口助手 / 无线串口可见）
- *   F4         切换模拟输入波形（正弦 2Hz / 50Hz / 三角近似）
- *   S          截屏到 sim/sdl/out/frame_NNNN.bmp
- *   P          打印当前屏幕控件矩形（排查排版）
- *   ESC / 关窗 退出
+ * 仿真专用快捷键：R 回主菜单；F1 切换数控电源输出；F2 切换 BLE 连接；F3 向串口 RX
+ * 注入一行测试数据；F4 切换模拟输入波形；S 截屏到 sim/sdl/out/frame_NNNN.bmp；
+ * P 打印当前屏幕控件矩形；ESC 或关窗退出。
  */
-/* 自己提供 main()，不要 SDL 的 main 宏包装 */
+// 自己提供 main()，不启用 SDL 的 main 宏包装。
 #define SDL_MAIN_HANDLED 1
 #include <SDL3/SDL.h>
 
@@ -41,8 +35,7 @@
 #include "hal/log.h"
 #include "shell/wiring.h"
 
-/* 固件日志默认写 UART0，仿真里 UART0 是「固件噪声」，会随 --quiet 一起消失。
- * 把输出槽接到控制台：自检脚本要在 boot.log 里断言启动链路。 */
+// 固件日志默认写 UART0，会随 --quiet 消失；改接到控制台供自检脚本断言启动链路。
 static void fw_log_sink(const char* line, size_t len) {
     if (!line || len == 0) return;
     fwrite(line, 1, len, stdout);
@@ -52,29 +45,29 @@ static void fw_log_sink(const char* line, size_t len) {
 
 
 
-/* ============================== 命令行 ============================== */
+// ------------------------------ 命令行 ------------------------------
 
 namespace {
 
 struct Options {
-    int         frames     = -1;    /* >0：跑完 N 帧自动退出（CI / 出图用） */
-    const char* shot       = nullptr; /* 退出前截一张图 */
+    int         frames     = -1;    ///< >0：跑完 N 帧自动退出（CI / 出图用）
+    const char* shot       = nullptr; ///< 退出前截一张图
     int         shotFrame  = 30;
-    const char* startApp   = nullptr; /* 直接进某个 App（按名字匹配） */
+    const char* startApp   = nullptr; ///< 直接进某个 App（按名字匹配）
     bool        quiet      = false;
     int         dumpAt     = -1;
     int         layoutAt   = -1;
-    int         backAt     = -1;  /* 第 N 帧模拟「长按 PUSH 键返回」 */
-    int         digitAt    = -1;  /* 第 N 帧按下数字键（配 --digit） */
-    int         digit      = 0;   /* 1..8，对应 kAppCatalog[digit] */
+    int         backAt     = -1;  ///< 第 N 帧模拟长按 PUSH 键返回
+    int         digitAt    = -1;  ///< 第 N 帧按下数字键（配 --digit）
+    int         digit      = 0;   ///< 1..8，对应 kAppCatalog[digit]
     const char* inject     = nullptr;
     int         injectAt   = 20;
     bool        fast       = false;
     int         fps        = 60;
     const char* autopilot  = nullptr;
-    bool        dumpMenu   = false; /* 打印主菜单合并视图（catalog 与真实菜单是否同步） */
-    int         stealAt    = -1;   /* 第 N 帧把串口消费权交给 BLE 桥接（抢占） */
-    int         pushAt     = -1;   /* 第 N 帧连续 push 超过深度上限，验证被钳住 */
+    bool        dumpMenu   = false; ///< 打印主菜单合并视图，检查 catalog 与真实菜单是否同步
+    int         stealAt    = -1;   ///< 第 N 帧把串口消费权抢给 BLE 桥接
+    int         pushAt     = -1;   ///< 第 N 帧连续 push 超过深度上限，验证栈深钳位
     int         pushTimes  = 8;
 };
 
@@ -142,12 +135,10 @@ void parse_args(int argc, char** argv) {
     }
 }
 
-/* ============================== 开机动画 ============================== */
+// ------------------------------ 开机动画 ------------------------------
 
-/* 开机动画的简化版：只滑入图标。
- * 不复用 shell::boot::run() 是因为固件版有 2000ms 停留闸门，而快进模式
- * 下 LVGL 时基按真实帧间隔推进，几十帧内走不完 2s，截图会停在开机页。
- * 这里用动画自带 ready_cb 立即切主菜单，保证 --frames N 一定拍到主界面。 */
+// 简化版开机动画只滑入图标。不复用 shell::boot::run()：固件版有 2000ms 停留闸门，
+// 快进模式几十帧内走不完 2s，截图会停在开机页；这里用 ready_cb 立即切主菜单。
 void boot_then_home() {
     lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
 
@@ -174,11 +165,11 @@ void boot_then_home() {
     lv_anim_start(&anim);
 }
 
-/* 按名字直接进某个 App（跳过开机动画，方便调单个界面） */
+/// @brief 按名字直接进入某个 App，跳过开机动画以便调试单个界面。
 bool goto_app(const char* name) {
     if (!name || !*name) return false;
     AppManager::instance().start(AppId::Home);
-    /* verify.sh 的 --app 传的就是 name()（如 "I2C SCAN"），按名字查表即可。 */
+    // --app 传的是 name()（如 "I2C SCAN"），按名字查表。
     const AppEntry* e = catalog_find_by_name(name);
     if (!e) {
         fprintf(stderr, "[sim] no such app: %s\n", name);
@@ -189,10 +180,9 @@ bool goto_app(const char* name) {
     return true;
 }
 
-/* ============================== 布局转储 ============================== */
+// ------------------------------ 布局转储 ------------------------------
 
-/* 取控件上的可见文本：label 取 text，textarea 取当前内容，
- * 其它控件（按钮/容器）返回空。用于无人值守断言界面内容。 */
+// 取 label 文本或 textarea 当前内容供无人值守断言，其它控件返回空。
 std::string obj_text(lv_obj_t* obj) {
     if (!obj) return std::string();
     if (lv_obj_check_type(obj, &lv_label_class)) {
@@ -212,7 +202,7 @@ void dump_tree(lv_obj_t* obj, int depth) {
     const char* cls = "obj";
     if (obj == lv_scr_act()) cls = "screen";
 
-    /* 文本里可能带换行，转义成 \n 保证「一行一个控件」便于 grep */
+    // 文本换行转义为 \n，保证一行一个控件便于 grep。
     std::string shown;
     for (char c : obj_text(obj)) {
         if (c == '\n') {
@@ -234,8 +224,8 @@ void dump_tree(lv_obj_t* obj, int depth) {
 
 void dump_layout() {
     App* cur = AppManager::instance().current();
-    /* scr_cbs = 屏幕上的事件回调数量。用来验证 enableSwipeBack() 没有
-     * 每次 push 都重复挂回调（正常应恒为 2：GESTURE + LONG_PRESSED）。 */
+    // 屏幕事件回调数正常应恒为 2（GESTURE + LONG_PRESSED），用于验证
+    // enableSwipeBack() 没有每次 push 都重复挂回调。
     lv_obj_t* scr = lv_scr_act();
     int scrCbs = (scr->spec_attr) ? (int)scr->spec_attr->event_dsc_cnt : 0;
     printf("[rect] atHome=%d current=%s depth=%d scr_cbs=%d\n",
@@ -244,10 +234,8 @@ void dump_layout() {
     dump_tree(lv_scr_act(), 0);
 }
 
-/* 打印主菜单合并视图。
- * 主菜单不再自带一张 App 表（旧 home_app 的 kMenu/kTargets 双真相源已删），
- * 全靠 catalog 的 menu_slot 排序生成，所以这里打印的就是主菜单真正渲染的项。
- * 少一条 / 槽位重复 / 目标 App 没了，都能从这份输出看出来。 */
+// 主菜单完全由 catalog 的 menu_slot 排序生成，这里打印其真正渲染的项，便于发现
+// 条目缺失、槽位重复或目标 App 不存在。
 void dump_menu() {
     int n = 0;
     const MenuEntry* items = catalog_menu_items(&n);
@@ -260,14 +248,12 @@ void dump_menu() {
     }
 }
 
-/* ============================== 快捷键 ============================== */
+// ------------------------------ 快捷键 ------------------------------
 
-/* 数字键 1..9 的落点：按 kAppCatalog 顺序（第 0 项是 Home）。
- * 越界防护收在这一个函数里，键盘路径和 --digit-at 测试路径共用同一份判定，
- * 避免出现「测的路径和跑的路径不是同一段代码」。 */
+// 数字键 1..9 落在 kAppCatalog[i + 1]（第 0 项是 Home）。键盘路径与 --digit-at
+// 测试路径共用此函数，越界防护只需维护一处。
 void enter_app_by_digit(int i) {
-    /* 注册表第 0 项是 Home，数字键 1..9 落在这张表的下标 i+1 上。
-     * 上界取 kAppCatalogCount（由表自身 sizeof 算出），加 App 时不必改这里。 */
+    // 上界取 kAppCatalogCount（由表自身 sizeof 算出），新增 App 时无需修改。
     if (i < 0 || i + 1 >= kAppCatalogCount) {
         sim::log_line("[sim] digit %d out of range (apps=%d)", i + 1, kAppCatalogCount);
         return;
@@ -338,7 +324,7 @@ void handle_hotkeys(bool* quit) {
 
     if (pressed(SDL_SCANCODE_P)) dump_layout();
 
-    /* 数字键 1..9：直接进对应 App。顺序按 kAppCatalog：第 0 项是 Home，跳过它。 */
+    // 数字键 1..9 直接进对应 App。
     constexpr int kDigits = 9;
     const SDL_Scancode digits[kDigits] = {SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3,
                                           SDL_SCANCODE_4, SDL_SCANCODE_5, SDL_SCANCODE_6,
@@ -350,7 +336,7 @@ void handle_hotkeys(bool* quit) {
 
 } // namespace
 
-/* ============================== 主循环 ============================== */
+// ------------------------------ 主循环 ------------------------------
 
 int main(int argc, char** argv) {
     parse_args(argc, argv);
@@ -358,8 +344,7 @@ int main(int argc, char** argv) {
     sim::log_set_quiet(g_opt.quiet);
     hal::log::set_sink(&fw_log_sink);
 
-    /* ---- 与固件 setup() 对齐 ---- */
-    /* 快进模式要在 display::init() 之前设好：init 里要据此决定是否开 vsync */
+    // 与固件 setup() 对齐；快进模式须在 display::init() 前设置，init 据此决定是否开 vsync。
     hal::display::sim_set_fast_mode(g_opt.fast);
     hal::display::sim_set_target_fps(g_opt.fps);
 
@@ -367,8 +352,7 @@ int main(int argc, char** argv) {
     hal::buzzer::init();
     hal::display::init();
 
-    /* 复用外壳的装配逻辑：服务注册/启动顺序只有固件那一处真相源，
-     * 否则仿真里跑通的启动序列和真机上的可能不是同一条。 */
+    // 复用外壳的装配逻辑，确保仿真的服务注册/启动顺序与固件一致。
     shell::wiring::init_services();
 
     if (g_opt.autopilot) sim_auto::load(g_opt.autopilot);
@@ -383,17 +367,12 @@ int main(int argc, char** argv) {
         }
     }
 
-    /* 固件里 loop() 每帧还做两件事：喂 1ms tick、分发 App/服务。
-     * 仿真里 tick 由 hal::display::sim_pump() 按真实帧间隔喂，
-     * 这里只保留 App 分发这一段，保证节奏与真机一致。 */
+    // 仿真里 tick 由 sim_pump() 按帧喂，这里只保留 App/服务分发以对齐固件 loop()。
     bool quit  = false;
     int  frame = 0;
     while (!quit) {
-        /* ---- 自动操作注入必须在 sim_pump() 之前 ----
-         * 否则注入的触摸要等到下一帧才被 LVGL 读到，
-         * 凭空多出一整帧（~16ms）的输入延迟。
-         * 真实鼠标事件是在 sim_pump() 内部、lv_timer_handler() 之前处理的，
-         * 所以 autopilot 也应该对齐这个时序。 */
+        // 自动操作注入必须在 sim_pump() 前：真实鼠标事件在 sim_pump() 内、
+        // lv_timer_handler() 前处理，否则注入的触摸会凭空多等一整帧（~16ms）。
         sim_auto::tick(frame, [](int x, int y, bool down) {
             hal::display::sim_set_touch(x, y, down);
         });
@@ -412,8 +391,7 @@ int main(int argc, char** argv) {
         if (quit) break;
 
         handle_hotkeys(&quit);
-        /* 时间基准用仿真时钟：wall clock 在快进模式下会被压到 1/8，
-         * 用 millis() 会让节流闸（采样/重试）慢 8 倍，数值断言就对不上。*/
+        // 用仿真时钟：快进模式下 wall clock 被压缩，millis() 会让采样/重试节流变慢。
         AppManager::instance().loop((uint32_t)sim::clock_ms());
 
         frame++;
@@ -427,24 +405,21 @@ int main(int argc, char** argv) {
             layout_check::run(cur ? cur->name() : "?");
         }
         if (g_opt.digitAt > 0 && frame == g_opt.digitAt) {
-            /* headless 下没有真实键盘状态，用这条路径覆盖数字键映射；
-             * 落点与键盘路径同为 enter_app_by_digit()，测的就是跑的那段代码。 */
+            // headless 下无真实键盘，走与键盘相同的 enter_app_by_digit() 覆盖数字键映射。
             enter_app_by_digit(g_opt.digit - 1);
         }
         if (g_opt.backAt > 0 && frame == g_opt.backAt) {
-            /* 模拟固件的「长按 PUSH 键」：按键扫描代码发送自定义返回事件。
-             * 走的是和真机完全相同的事件码，用来回归按键返回路径。 */
+            // 模拟固件长按 PUSH 键返回，发出与真机相同的事件码。
             lv_event_send(lv_scr_act(), EXLINK_EVENT_BACK_LONGPRESS, nullptr);
         }
         if (g_opt.stealAt > 0 && frame == g_opt.stealAt) {
-            /* 模拟"用户在无线串口界面打开"：BLE 桥接后来者抢占。
-             * 断言点在 uart_app 的 onLoop：抢走之后 textarea 不再增长。 */
+            // 模拟无线串口界面打开后 BLE 桥接抢占，断言点是 uart_app 不再输出新数据。
             services::serial_router_claim(services::SerialConsumer::BleBridge);
             sim::log_line("[sim] serial owner -> %d", (int)services::serial_router_get());
         }
         if (g_opt.pushAt > 0 && frame == g_opt.pushAt) {
-            /* 连按超过 kMaxDepth 次：栈必须被钳住，不能越界写 stack_[]。
-             * 用 push 而不是手势，因为手势每次 pop 都要等松手，测不到深度上限。 */
+            // 连续 push 超过 kMaxDepth 次以验证栈被钳位；用 push 而非手势是因为
+            // 手势每次 pop 都要等松手，测不到深度上限。
             for (int i = 0; i < g_opt.pushTimes; i++) {
                 AppManager::instance().push(AppId::I2c);
             }
@@ -456,9 +431,8 @@ int main(int argc, char** argv) {
     }
 
     if (g_opt.shot && frame < g_opt.shotFrame) hal::display::sim_screenshot(g_opt.shot);
-    /* 累计重绘像素：真机换算 SPI 时间用 0.4μs/像素（40MHz、16bpp）。
-     * 满屏 320x240 = 76,800；主菜单面板 280x236 = 66,080。
-     * verify.sh 靠这个数断言"拖动主菜单没有触发整块重绘"。 */
+    // 累计重绘像素用于换算 SPI 时间（0.4μs/像素）并断言拖动未触发整块重绘：
+    // 满屏 320x240 = 76,800，主菜单面板 280x236 = 66,080。
     printf("[perf] flushed_px=%llu frames=%d\n",
            (unsigned long long)hal::display::sim_flushed_px(), frame);
     sim::log_line("[sim] exit after %d frames", frame);

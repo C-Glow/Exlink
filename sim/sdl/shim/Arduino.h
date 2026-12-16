@@ -1,6 +1,7 @@
 #pragma once
 /**
- * Exlink PC 仿真 —— Arduino API 替身
+ * @file Arduino.h
+ * @brief Exlink PC 仿真的 Arduino API 替身。
  *
  * 只实现固件实际调用到的接口（Serial / millis / delay / pinMode / digitalWrite /
  * analogRead / ledc / map / constrain / String / 位操作宏）。
@@ -16,7 +17,7 @@
 #include <string>
 #include <chrono>
 
-/* INA 库用 ARDUINO 判断是否 include Arduino.h */
+// INA 库用 ARDUINO 判断是否已包含 Arduino.h。
 #ifndef ARDUINO
 #define ARDUINO 100
 #endif
@@ -25,7 +26,7 @@
 
 #include "sim_hw.h"
 
-/* ------------------------------ 基础类型 ------------------------------ */
+// ------------------------------ 基础类型 ------------------------------
 
 typedef uint8_t  byte;
 typedef bool     boolean;
@@ -43,7 +44,7 @@ typedef uint16_t word;
 #define ICACHE_RAM_ATTR
 #define F(x) (x)
 
-/* ------------------------------ 位操作 ------------------------------ */
+// ------------------------------ 位操作 ------------------------------
 
 #ifndef bitRead
 #define bitRead(value, bit)            (((value) >> (bit)) & 0x01)
@@ -67,7 +68,7 @@ typedef uint16_t word;
 #define highByte(w) ((uint8_t)((w) >> 8))
 #endif
 
-/* ------------------------------ 时间 ------------------------------ */
+// ------------------------------ 时间 ------------------------------
 
 inline uint32_t millis() { return sim::now_ms(); }
 
@@ -76,14 +77,14 @@ inline uint32_t micros() {
     return (uint32_t)duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
-/* 仿真里 delay 只做最小让步，避免把 UI 卡死（固件里 delay(5)/delay(100) 会拖住整帧） */
+// 仿真里 delay 不真正阻塞，避免固件里的 delay(5)/delay(100) 拖住整帧 UI。
 inline void delay(uint32_t ms) { sim::sim_delay(ms); }
 inline void delayMicroseconds(uint32_t) {}
 inline void yield() {}
 
-/* ------------------------------ 数学助手 ------------------------------ */
+// ------------------------------ 数学助手 ------------------------------
 
-/* 与 Arduino 同名同义：把 x 从 [inMin,inMax] 线性映射到 [outMin,outMax] */
+/// @brief 与 Arduino 同名同义：把 @p x 从 [inMin,inMax] 线性映射到 [outMin,outMax]。
 inline long map(long x, long inMin, long inMax, long outMin, long outMax) {
     if (inMax == inMin) return outMin;
     return (x - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
@@ -94,7 +95,7 @@ template <typename T> inline T constrain(T v, T lo, T hi) { return v < lo ? lo :
 inline long  random(long max) { return max > 0 ? ::rand() % max : 0; }
 inline long  random(long lo, long hi) { return hi > lo ? lo + ::rand() % (hi - lo) : lo; }
 
-/* ------------------------------ GPIO / ADC ------------------------------ */
+// ------------------------------ GPIO / ADC ------------------------------
 
 inline void pinMode(int, int) {}
 inline void digitalWrite(int pin, int val) { sim::gpio_write(pin, val); }
@@ -103,7 +104,7 @@ inline int  analogRead(int) { return (int)sim::adc_sample(); }
 inline void analogWrite(int, int) {}
 inline uint16_t analogReadMilliVolts(int) { return (uint16_t)(sim::adc_sample() * 3300 / 4095); }
 
-/* ------------------------------ String ------------------------------ */
+// ------------------------------ String ------------------------------
 
 class String {
 public:
@@ -135,7 +136,7 @@ private:
     std::string s_;
 };
 
-/* ------------------------------ Serial ------------------------------ */
+// ------------------------------ Serial ------------------------------
 
 class HardwareSerial {
 public:
@@ -174,7 +175,7 @@ public:
 extern HardwareSerial Serial;
 extern HardwareSerial Serial0;
 
-/* ------------------------------ 定时器 ------------------------------ */
+// ------------------------------ 定时器 ------------------------------
 
 struct hw_timer_t { int dummy; };
 inline hw_timer_t* timerBegin(uint32_t) { static hw_timer_t t; return &t; }
@@ -187,6 +188,5 @@ inline void timerDetachInterrupt(hw_timer_t*) {}
 inline void timerAlarmDisable(hw_timer_t*) {}
 inline void timerAlarmEnable(hw_timer_t*) {}
 
-/* ESP32 Arduino 核心把 esp32-hal-ledc.h 收进了 Arduino.h，
- * 固件里 tool_apps.cpp 直接调 ledc* 而不额外 include，这里保持同样的可见性。 */
+// ESP32 Arduino 核心通过 Arduino.h 间接提供 esp32-hal-ledc.h，保持同样的可见性。
 #include "esp32-hal-ledc.h"

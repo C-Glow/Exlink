@@ -1,14 +1,15 @@
 #pragma once
 /**
- * Exlink PC 仿真 —— Wire（I2C）替身
+ * @file Wire.h
+ * @brief Exlink PC 仿真的 Wire（I2C）替身。
  *
- * 转接到 sim::i2c_* 的虚拟总线。支持 begin / beginTransmission / write /
- * endTransmission / requestFrom / read / setClock，够 INA 库和 App 的原样代码跑。
+ * 将 Arduino Wire 接口转接到 sim::i2c_* 虚拟总线，覆盖 INA 库与 App 使用的调用。
  */
 #include <Arduino.h>
 #include <vector>
 #include "sim_hw.h"
 
+/** @brief 挂载到 sim::i2c_* 虚拟总线的 TwoWire 替身。 */
 class TwoWire {
 public:
     explicit TwoWire(uint8_t bus = 0) : bus_(bus) {}
@@ -22,7 +23,7 @@ public:
     void beginTransmission(uint8_t addr) {
         addr_ = addr;
         tx_.clear();
-        /* 先探测一次，让扫描逻辑看到 NACK */
+        // 先探测一次，让扫描逻辑看到 NACK。
         probeErr_ = sim::i2c_probe(addr);
     }
 
