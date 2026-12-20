@@ -1,6 +1,7 @@
 #include "uart_app.h"
 
 #include <Arduino.h>
+#include <new>
 #include <string.h>
 
 #include "hal/serial.h"
@@ -61,14 +62,14 @@ public:
         lv_textarea_set_placeholder_text(inTa_, "Send...");
         lv_obj_set_style_text_font(inTa_, &lv_font_montserrat_16, 0);
         ui::style_textarea(inTa_);
-        lv_obj_add_event_cb(inTa_, showKb_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(inTa_, showKb_cb, LV_EVENT_CLICKED, this);
 
         // 键盘改为首次点击输入框时再创建，避免每次进入页面都构建整块键盘。
         kb_ = nullptr;
 
         lv_obj_t* sendBtn = ui::make_button(lv_scr_act(), "SEND", &lv_font_montserrat_16, 52, 36);
         lv_obj_set_pos(sendBtn, 232, 165);
-        lv_obj_add_event_cb(sendBtn, send_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(sendBtn, send_cb, LV_EVENT_CLICKED, this);
 
         baudList_ = lv_dropdown_create(lv_scr_act());
         lv_obj_set_size(baudList_, 94, 40);
@@ -80,12 +81,12 @@ public:
             if (kBauds[i] == baud_) { sel = i; break; }
         }
         lv_dropdown_set_selected(baudList_, sel);
-        lv_obj_add_event_cb(baudList_, baudChanged_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        lv_obj_add_event_cb(baudList_, baudChanged_cb, LV_EVENT_VALUE_CHANGED, this);
         ui::style_dropdown(baudList_);
 
         openBtn_ = ui::make_button(lv_scr_act(), "OPEN", &lv_font_montserrat_18, 70, 52);
         lv_obj_set_pos(openBtn_, 118, 20);
-        lv_obj_add_event_cb(openBtn_, toggle_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(openBtn_, toggle_cb, LV_EVENT_CLICKED, this);
         btnLbl_ = lv_obj_get_child(openBtn_, 0);
         updateBtn();
     }
@@ -113,22 +114,18 @@ public:
     }
 
 private:
-public:
-    // 单例访问：onEnter 与事件回调操作同一个对象。
-    static UartApp& instance() { static UartApp app; return app; }
-
-private:
-    static void toggle_cb(lv_event_t*) {
-        UartApp& self = instance();
-        self.running_ = !self.running_;
+    static void toggle_cb(lv_event_t* e) {
+        UartApp* self = static_cast<UartApp*>(lv_event_get_user_data(e));
+        if (!self) return;
+        self->running_ = !self->running_;
         // 打开时才申请串口消费权，关闭即交还，避免多个界面同时争抢 UART。
-        if (self.running_) {
+        if (self->running_) {
             services::serial_router_claim(services::SerialConsumer::UartTool);
-            hal::serial::begin(self.baud_);
+            hal::serial::begin(self->baud_);
         } else {
             services::serial_router_release(services::SerialConsumer::UartTool);
         }
-        self.updateBtn();
+        self->updateBtn();
     }
 
     void updateBtn() {
@@ -137,46 +134,50 @@ private:
     }
 
     static void baudChanged_cb(lv_event_t* e) {
+        UartApp* self = static_cast<UartApp*>(lv_event_get_user_data(e));
+        if (!self) return;
         char buf[12];
         lv_dropdown_get_selected_str(lv_event_get_target(e), buf, sizeof(buf));
-        UartApp& self = instance();
-        self.baud_ = (uint32_t)atol(buf);
-        if (self.running_ && services::serial_router_owns(services::SerialConsumer::UartTool)) {
-            hal::serial::begin(self.baud_);
+        self->baud_ = (uint32_t)atol(buf);
+        if (self->running_ && services::serial_router_owns(services::SerialConsumer::UartTool)) {
+            hal::serial::begin(self->baud_);
         }
     }
 
-    static void showKb_cb(lv_event_t*) {
-        UartApp& self = instance();
-        if (!self.kb_) {
-            self.kb_ = lv_keyboard_create(lv_scr_act());
-            ui::style_keyboard(self.kb_);
-            lv_keyboard_set_textarea(self.kb_, self.inTa_);
-            lv_obj_add_event_cb(self.kb_, kb_cb, LV_EVENT_ALL, NULL);
+    static void showKb_cb(lv_event_t* e) {
+        UartApp* self = static_cast<UartApp*>(lv_event_get_user_data(e));
+        if (!self) return;
+        if (!self->kb_) {
+            self->kb_ = lv_keyboard_create(lv_scr_act());
+            ui::style_keyboard(self->kb_);
+            lv_keyboard_set_textarea(self->kb_, self->inTa_);
+            lv_obj_add_event_cb(self->kb_, kb_cb, LV_EVENT_ALL, self);
         }
-        lv_obj_clear_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(self.kb_);
+        lv_obj_clear_flag(self->kb_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(self->kb_);
     }
 
     static void kb_cb(lv_event_t* e) {
-        UartApp& self = instance();
+        UartApp* self = static_cast<UartApp*>(lv_event_get_user_data(e));
+        if (!self) return;
         lv_event_code_t code = lv_event_get_code(e);
         if (code == LV_EVENT_READY) {
-            self.sendLine();
+            self->sendLine();
         } else if (code == LV_EVENT_CANCEL) {
-            lv_obj_add_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(self->kb_, LV_OBJ_FLAG_HIDDEN);
         } else if (code == LV_EVENT_VALUE_CHANGED) {
             lv_obj_t* target = lv_event_get_target(e);
             uint16_t id = lv_btnmatrix_get_selected_btn(target);
             const char* txt = lv_btnmatrix_get_btn_text(target, id);
             if (txt && strcmp(txt, LV_SYMBOL_KEYBOARD) == 0) {
-                lv_obj_add_flag(self.kb_, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_add_flag(self->kb_, LV_OBJ_FLAG_HIDDEN);
             }
         }
     }
 
-    static void send_cb(lv_event_t*) {
-        instance().sendLine();
+    static void send_cb(lv_event_t* e) {
+        auto* self = static_cast<UartApp*>(lv_event_get_user_data(e));
+        if (self) self->sendLine();
     }
 
     void sendLine() {
@@ -209,4 +210,4 @@ private:
 
 } // namespace
 
-App& uart_app() { return UartApp::instance(); }
+App* uart_create() { return new (std::nothrow) UartApp; }

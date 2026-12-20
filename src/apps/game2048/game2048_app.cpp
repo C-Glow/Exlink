@@ -12,6 +12,7 @@
 #include "game2048_app.h"
 
 #include <Arduino.h>
+#include <new>
 #include <stdio.h>
 
 #include "domain/game2048.h"
@@ -45,6 +46,7 @@ constexpr int kHudW     = 64;                 // 220+64 = 284，贴安全区右�
 constexpr int kSwipeMin = 8;
 
 // 最高分只存进程内：没有 NVS 写入路径，掉电即清，不引入额外存储依赖。
+// 有意保留在文件作用域、跨 App 实例共享，离开再进入 2048 仍显示历史最高分。
 uint32_t g_best = 0;
 
 inline int cell_x(int col) { return kBoardX + col * (kCellSz + kCellGap); }
@@ -95,8 +97,6 @@ public:
     // 静态盘面，只有滑动才变，不需要每帧刷新
     void onLoop(uint32_t) override {}
 
-    static Game2048App& instance() { static Game2048App app; return app; }
-
 private:
     void build_header() {
         // 右侧列自上而下：标题 / SCORE / BEST / NEW / BACK / 状态；显式定高避免压到下一块。
@@ -112,7 +112,7 @@ private:
         bestLbl_ = make_number(kHudX, 100);
 
         lv_obj_t* newBtn = make_button(kHudX, 128, kHudW, 26, "NEW", &lv_font_montserrat_14);
-        lv_obj_add_event_cb(newBtn, new_cb, LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(newBtn, new_cb, LV_EVENT_CLICKED, this);
 
         // 棋盘占满左侧后空白处右滑返回不易触发，提供显式 BACK；复用按键扫描的返回事件，
         // 由 AppManager 统一 pop（App 层不直接依赖 AppManager）。
@@ -162,8 +162,8 @@ private:
         lv_obj_set_style_pad_all(frame, 0, 0);
         lv_obj_clear_flag(frame, LV_OBJ_FLAG_SCROLLABLE);
         // 必须保持 CLICKABLE：PRESSED/PRESSING 只派发给可点击对象，格子不可点，触摸落在外框。
-        lv_obj_add_event_cb(frame, press_cb, LV_EVENT_PRESSED, nullptr);
-        lv_obj_add_event_cb(frame, pressing_cb, LV_EVENT_PRESSING, nullptr);
+        lv_obj_add_event_cb(frame, press_cb, LV_EVENT_PRESSED, this);
+        lv_obj_add_event_cb(frame, pressing_cb, LV_EVENT_PRESSING, this);
 
         for (int r = 0; r < Game2048::kSize; r++) {
             for (int c = 0; c < Game2048::kSize; c++) {
@@ -206,7 +206,7 @@ private:
         lv_obj_set_style_bg_opa(overPanel_, 236, 0);
         lv_obj_set_style_radius(overPanel_, 8, 0);
         lv_obj_clear_flag(overPanel_, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_event_cb(overPanel_, new_cb, LV_EVENT_CLICKED, nullptr);
+        lv_obj_add_event_cb(overPanel_, new_cb, LV_EVENT_CLICKED, this);
 
         lv_obj_t* t = lv_label_create(overPanel_);
         lv_label_set_text(t, "GAME OVER");
@@ -300,40 +300,44 @@ private:
     }
 
     /** 按下时记住起点；同一次触摸里只要没判过方向，就每帧看总位移。 */
-    static void press_cb(lv_event_t*) {
-        Game2048App& self = instance();
+    static void press_cb(lv_event_t* e) {
+        Game2048App* self = static_cast<Game2048App*>(lv_event_get_user_data(e));
+        if (!self) return;
         lv_indev_t* indev = lv_indev_get_act();
         if (indev == nullptr) return;
-        lv_indev_get_point(indev, &self.swipeStart_);
-        self.swipeConsumed_ = false;
+        lv_indev_get_point(indev, &self->swipeStart_);
+        self->swipeConsumed_ = false;
     }
 
-    static void pressing_cb(lv_event_t*) {
-        Game2048App& self = instance();
-        if (self.swipeConsumed_) return;
+    static void pressing_cb(lv_event_t* e) {
+        Game2048App* self = static_cast<Game2048App*>(lv_event_get_user_data(e));
+        if (!self || self->swipeConsumed_) return;
 
         lv_indev_t* indev = lv_indev_get_act();
         if (indev == nullptr) return;
         lv_point_t p;
         lv_indev_get_point(indev, &p);
 
-        const int32_t dx = p.x - self.swipeStart_.x;
-        const int32_t dy = p.y - self.swipeStart_.y;
+        const int32_t dx = p.x - self->swipeStart_.x;
+        const int32_t dy = p.y - self->swipeStart_.y;
         const int32_t ax = dx < 0 ? -dx : dx;
         const int32_t ay = dy < 0 ? -dy : dy;
         if ((ax > ay ? ax : ay) < kSwipeMin) return;   // 还在抖动范围内，等下一帧
 
-        self.swipeConsumed_ = true;
+        self->swipeConsumed_ = true;
         if (ax >= ay) {
-            self.step(dx > 0 ? Dir::Right : Dir::Left);
+            self->step(dx > 0 ? Dir::Right : Dir::Left);
         } else {
-            self.step(dy > 0 ? Dir::Down : Dir::Up);
+            self->step(dy > 0 ? Dir::Down : Dir::Up);
         }
         // 吞掉本次触摸，否则抬手时 LVGL 补发 GESTURE，屏幕的返回手势会把右滑当成退出。
         lv_indev_wait_release(indev);
     }
 
-    static void new_cb(lv_event_t*) { instance().new_game(); }
+    static void new_cb(lv_event_t* e) {
+        auto* self = static_cast<Game2048App*>(lv_event_get_user_data(e));
+        if (self) self->new_game();
+    }
 
     /** 借用按键扫描的返回事件，交给 AppManager 统一 pop。 */
     static void back_cb(lv_event_t*) {
@@ -357,4 +361,4 @@ private:
 
 } // namespace
 
-App& game2048_app() { return Game2048App::instance(); }
+App* game2048_create() { return new (std::nothrow) Game2048App; }

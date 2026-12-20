@@ -1,6 +1,7 @@
 #include "pwm_app.h"
 
 #include <Arduino.h>
+#include <new>
 
 #include "drivers/pwm_out.h"
 #include "hal/pins.h"
@@ -39,12 +40,12 @@ public:
         freKb_ = makeKeyboard(freTa_);
         dutyKb_ = makeKeyboard(dutyTa_);
 
-        lv_obj_add_event_cb(freTa_, showFreKb_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_add_event_cb(dutyTa_, showDutyKb_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(freTa_, showFreKb_cb, LV_EVENT_CLICKED, this);
+        lv_obj_add_event_cb(dutyTa_, showDutyKb_cb, LV_EVENT_CLICKED, this);
 
         pwmBtn_ = ui::make_button(lv_scr_act(), "OPEN", &lv_font_montserrat_18, 68, 50);
         lv_obj_set_pos(pwmBtn_, 216, 30);
-        lv_obj_add_event_cb(pwmBtn_, toggle_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(pwmBtn_, toggle_cb, LV_EVENT_CLICKED, this);
         btnLbl_ = lv_obj_get_child(pwmBtn_, 0);
     }
 
@@ -99,7 +100,7 @@ private:
         lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_NUMBER);
         lv_keyboard_set_textarea(kb, ta);
         lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_event_cb(kb, kbHide_cb, LV_EVENT_ALL, NULL);
+        lv_obj_add_event_cb(kb, kbHide_cb, LV_EVENT_ALL, this);
         return kb;
     }
 
@@ -111,25 +112,26 @@ private:
         lv_label_set_recolor(lbl, true);
     }
 
-public:
-    // 单例访问：onEnter 与事件回调操作同一个对象。
-    static PwmApp& instance() { static PwmApp app; return app; }
-
 private:
-
-    static void showFreKb_cb(lv_event_t*) {
-        lv_obj_clear_flag(instance().freKb_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(instance().dutyKb_, LV_OBJ_FLAG_HIDDEN);
+    static void showFreKb_cb(lv_event_t* e) {
+        PwmApp* self = static_cast<PwmApp*>(lv_event_get_user_data(e));
+        if (!self) return;
+        lv_obj_clear_flag(self->freKb_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(self->dutyKb_, LV_OBJ_FLAG_HIDDEN);
     }
-    static void showDutyKb_cb(lv_event_t*) {
-        lv_obj_clear_flag(instance().dutyKb_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(instance().freKb_, LV_OBJ_FLAG_HIDDEN);
+    static void showDutyKb_cb(lv_event_t* e) {
+        PwmApp* self = static_cast<PwmApp*>(lv_event_get_user_data(e));
+        if (!self) return;
+        lv_obj_clear_flag(self->dutyKb_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(self->freKb_, LV_OBJ_FLAG_HIDDEN);
     }
     static void kbHide_cb(lv_event_t* e) {   // 键盘关闭、确认或取消时收起两块键盘
+        PwmApp* self = static_cast<PwmApp*>(lv_event_get_user_data(e));
+        if (!self) return;
         const lv_event_code_t code = lv_event_get_code(e);
         if (code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
-            lv_obj_add_flag(instance().freKb_, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(instance().dutyKb_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(self->freKb_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(self->dutyKb_, LV_OBJ_FLAG_HIDDEN);
             return;
         }
         if (code != LV_EVENT_VALUE_CHANGED) return;
@@ -137,15 +139,17 @@ private:
         uint16_t id = lv_btnmatrix_get_selected_btn(target);
         const char* txt = lv_btnmatrix_get_btn_text(target, id);
         if (txt && strcmp(txt, LV_SYMBOL_KEYBOARD) == 0) {
-            lv_obj_add_flag(instance().freKb_, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(instance().dutyKb_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(self->freKb_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(self->dutyKb_, LV_OBJ_FLAG_HIDDEN);
         }
     }
-    static void toggle_cb(lv_event_t*) {
-        instance().running_ = !instance().running_;
-        lv_label_set_text(instance().btnLbl_, instance().running_ ? "CLOSE" : "OPEN");
-        ui::set_button_kind(instance().pwmBtn_,
-                            instance().running_ ? ui::ButtonKind::kSuccess : ui::ButtonKind::kPrimary);
+    static void toggle_cb(lv_event_t* e) {
+        PwmApp* self = static_cast<PwmApp*>(lv_event_get_user_data(e));
+        if (!self) return;
+        self->running_ = !self->running_;
+        lv_label_set_text(self->btnLbl_, self->running_ ? "CLOSE" : "OPEN");
+        ui::set_button_kind(self->pwmBtn_,
+                            self->running_ ? ui::ButtonKind::kSuccess : ui::ButtonKind::kPrimary);
     }
 
     lv_obj_t* freTa_ = nullptr;
@@ -161,4 +165,4 @@ private:
 
 } // namespace
 
-App& pwm_app() { return PwmApp::instance(); }
+App* pwm_create() { return new (std::nothrow) PwmApp; }

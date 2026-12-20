@@ -99,11 +99,11 @@ else
   fail "数字键映射" "$digit_bad"
 fi
 
-# 仿真序号 10 已对应新加的 Settings；越界探针改测 catalog 尾后的序号 11，
+# 仿真序号 11 已对应新增的 OTA；越界探针改测 catalog 尾后的序号 12，
 # 必须安全退出，不能读到表外。
-timeout 90 "$APP" --fast --frames 12 --digit-at 6 --digit 11 --quiet   >"$SHOTS/digit_oob.log" 2>&1
+timeout 90 "$APP" --fast --frames 12 --digit-at 6 --digit 12 --quiet   >"$SHOTS/digit_oob.log" 2>&1
 if [ $? -eq 0 ] && grep -q "out of range" "$SHOTS/digit_oob.log"; then
-  pass "数字键越界被拦（序号 11 超出 catalog，不崩溃）"
+  pass "数字键越界被拦（序号 12 超出 catalog，不崩溃）"
 else
   fail "数字键越界" "未打印 out of range 或非零退出"
 fi
@@ -238,6 +238,26 @@ if grep -q "pos=0x2C" "$SHOTS/power.log"; then
   pass "电源预设按钮驱动数字电位器（0x2C = 5V）"
 else
   fail "电源预设按钮" "没有 0x2C 写入"
+fi
+
+# UART 每次进入都是新实例：先选 baud=230400，返回主菜单再进 UART，应回到默认 115200。
+# 旧实现把 UartApp 做成常驻单例，重进时 baud_ 成员仍是 230400，此用例会失败。
+timeout 90 "$APP" --fast --app "UART" --autopilot uart-baud-reset --frames 170 --dump 160 --quiet \
+  >"$SHOTS/uart_reset.log" 2>&1
+rc=$?
+# 跑满 170 帧正常退出才算通过，避免 dump 之后（161~169 帧）的崩溃或超时被漏判。
+if [ "$rc" -eq 0 ] \
+   && [ "$(grep -c 'enter UART, depth=2' "$SHOTS/uart_reset.log")" -eq 2 ] \
+   && grep -q 'text="115200"' "$SHOTS/uart_reset.log" \
+   && ! grep -q 'text="230400"' "$SHOTS/uart_reset.log"; then
+  pass "UART 重进后波特率回到默认 115200"
+else
+  if [ "$rc" -ne 0 ]; then
+    fail "UART 重进波特率" "模拟器异常退出 rc=$rc"
+  else
+    fail "UART 重进波特率" "$(grep -oE 'enter UART, depth=[0-9]+|text="(115200|230400)"' "$SHOTS/uart_reset.log" | tr '
+' ' ')"
+  fi
 fi
 
 # 2048：手表式操作，全部输入是棋盘上的滑动手势（frame 59,33 202x202）。

@@ -1,5 +1,9 @@
 #include "settings_app.h"
 
+#include <new>
+
+#include "app/app_context.h"
+#include "app/catalog.h"
 #include "hal/buzzer.h"
 #include "hal/input_events.h"
 #include "hal/pins.h"
@@ -13,9 +17,9 @@ using ui::ButtonKind;
 // 四张卡片共用同一套栅格：左右与主菜单/其它页面留白一致，右侧按钮统一内缩 10px。
 constexpr int kCardX = 26;
 constexpr int kCardW = 258;
-constexpr int kCardH = 40;
+constexpr int kCardH = 38;
 constexpr int kCardY0 = 45;
-constexpr int kCardStep = 44;   ///< 卡片步进 = 卡高 40 + 间隙 4，四张卡片落在 320x240 内
+constexpr int kCardStep = 42;   ///< 卡片步进 = 卡高 38 + 间隙 4，给底部 OTA 按钮留出完整边距
 constexpr int kCardPadX = 14;   ///< 卡片内文字左边距
 constexpr int kRightPad = 10;   ///< 卡片内按钮右边距
 constexpr int kBtnH = 32;
@@ -30,11 +34,12 @@ constexpr int kLayoutGap = 6;
 // 布局分段右缘与开关/复位按钮右缘对齐：2 个按钮 + 1 个间隙占 142px。
 constexpr int kLayoutX0 = kCardW - kRightPad - (kLayoutBtnW * 2 + kLayoutGap);
 constexpr int kResetW = 68;
-constexpr int kFooterY = 222;
+constexpr int kFooterY = 219;   ///< 页脚行与按钮垂直居中；按钮底缘 237，距屏幕下缘 3px
 
 class SettingsApp : public App {
 public:
     const char* name() const override { return "Settings"; }
+    void set_context(const AppContext* ctx) override { ctx_ = ctx; }
 
     void onEnter() override {
         ui::apply_screen(lv_scr_act());
@@ -144,10 +149,15 @@ private:
 
     void build_footer() {
         lv_obj_t* hint = lv_label_create(lv_scr_act());
-        lv_label_set_text(hint, "Changes are saved automatically");
+        lv_label_set_text(hint, "Saved automatically");
         lv_obj_set_style_text_font(hint, &lv_font_montserrat_10, 0);
         lv_obj_set_style_text_color(hint, lv_color_hex(ui::color::kTextMuted), 0);
         lv_obj_set_pos(hint, kCardX, kFooterY);
+
+        lv_obj_t* otaBtn = ui::make_button(lv_scr_act(), "OTA Upgrade", &lv_font_montserrat_12, 90,
+                                           24, ButtonKind::kGhost);
+        lv_obj_set_pos(otaBtn, kCardX + kCardW - 90, kFooterY - 6);
+        lv_obj_add_event_cb(otaBtn, ota_cb, LV_EVENT_CLICKED, this);
     }
 
     void sync_toggle() {
@@ -175,6 +185,12 @@ private:
 
     static void back_cb(lv_event_t*) {
         (void)lv_event_send(lv_scr_act(), EXLINK_EVENT_BACK_LONGPRESS, nullptr);
+    }
+
+    static void ota_cb(lv_event_t* e) {
+        SettingsApp* self = static_cast<SettingsApp*>(lv_event_get_user_data(e));
+        if (!self || !self->ctx_ || !self->ctx_->nav.push) return;
+        self->ctx_->nav.push((uint8_t)AppId::Ota, self->ctx_->self);
     }
 
     static void beep_toggle_cb(lv_event_t* e) {
@@ -228,11 +244,9 @@ private:
     lv_obj_t* toggleBtn_ = nullptr;
     lv_obj_t* volumeBtns_[domain::kBeepVolumeCount] = {};
     lv_obj_t* layoutBtns_[domain::kHomeLayoutCount] = {};
+    const AppContext* ctx_ = nullptr;
 };
 
 } // namespace
 
-App& settings_app() {
-    static SettingsApp app;
-    return app;
-}
+App* settings_create() { return new (std::nothrow) SettingsApp; }

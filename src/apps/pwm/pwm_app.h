@@ -2,5 +2,5 @@
 
 #include "app/app.h"
 
-/** @brief PWM 输出 App 实例；工厂返回同一单例。 */
-App& pwm_app();
+/** @brief 新建 PWM 输出 App 实例；每次进入都是全新的运行状态。 */
+App* pwm_create();

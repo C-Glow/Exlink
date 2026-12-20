@@ -1,6 +1,7 @@
 #include "dso_app.h"
 
 #include <Arduino.h>
+#include <new>
 #include <stdio.h>
 
 #include "domain/units.h"
@@ -70,14 +71,13 @@ public:
     void onLoop(uint32_t now_ms) override {
         (void)now_ms;   // 采样按帧推进
         // 采样每帧都做以保证时间轴均匀，画图隔帧执行以摊薄整屏重绘的 38ms 开销。
-        static uint8_t frameSkip = 0;
 
         hal::adc::poll_batch(hal::pins::ADC_PIN_B, kBatchSamples);
 
-        if (++frameSkip < kDrawEveryNFrames) {
+        if (++frameSkip_ < kDrawEveryNFrames) {
             return;
         }
-        frameSkip = 0;
+        frameSkip_ = 0;
 
         uint16_t buf[kChartPoints];
         int got = hal::adc::fetch(buf, kChartPoints);
@@ -105,11 +105,6 @@ public:
     }
 
 private:
-public:
-    // 单例访问：onEnter 与事件回调操作同一个对象。
-    static DsoApp& instance() { static DsoApp app; return app; }
-
-private:
     lv_obj_t* makeStatLabel(uint32_t color, const char* name, int nameX, int valX, int y) {
         lv_obj_t* nameLbl = lv_label_create(lv_scr_act());
         // 名称弱化、数值着色，一眼区分指标名与读数。
@@ -131,8 +126,9 @@ private:
     lv_obj_t* maxLbl_ = nullptr;
     lv_obj_t* minLbl_ = nullptr;
     lv_obj_t* vppLbl_ = nullptr;
+    uint8_t frameSkip_ = 0;
 };
 
 } // namespace
 
-App& dso_app() { return DsoApp::instance(); }
+App* dso_create() { return new (std::nothrow) DsoApp; }

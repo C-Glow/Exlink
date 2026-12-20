@@ -83,19 +83,36 @@ public:
     String getValue() const { return String(value_); }
     size_t getLength() const { return value_.size(); }
 
-    bool notify() { return props_ & PROPERTY_NOTIFY; }
+    bool notify() {
+        if (props_ & PROPERTY_NOTIFY) notify_count_++;
+        return props_ & PROPERTY_NOTIFY;
+    }
     bool indicate() { return props_ & PROPERTY_INDICATE; }
+
+    /** @brief 与 Arduino BLECharacteristic 对齐的原始数据访问。 */
+    uint8_t* getData() {
+        return value_.empty() ? nullptr : reinterpret_cast<uint8_t*>(&value_[0]);
+    }
 
     /** @brief 仿真注入：模拟手机写入数据并触发 onWrite 回调。 */
     void simWrite(const std::string& data) {
         value_ = data;
         if (cb_) cb_->onWrite(this);
     }
+    void simWrite(const uint8_t* data, size_t len) {
+        value_.assign((const char*)data, len);
+        if (cb_) cb_->onWrite(this);
+    }
+
+    /** @brief 仿真观测：最近一次 setValue/notify 的负载与通知次数。 */
+    const std::string& simValue() const { return value_; }
+    uint32_t           simNotifyCount() const { return notify_count_; }
 
 private:
     std::string uuid_;
     uint32_t    props_;
     std::string value_;
+    uint32_t    notify_count_ = 0;
     BLECharacteristicCallbacks* cb_ = nullptr;
     std::vector<BLEDescriptor*> descriptors_;
 };
@@ -150,11 +167,24 @@ public:
 
     BLEAdvertising* getAdvertising() { return advertising_.get(); }
     void            startAdvertising() { advertising_->start(); }
-    void            setConnected(bool on) {
+    /** @brief 仿真注入：切换连接状态并触发与真机一致的 connect/disconnect 回调。 */
+    void simSetConnected(bool on) {
         if (on == connected_) return;
         connected_ = on;
+        if (cb_) {
+            if (on) cb_->onConnect(this);
+            else cb_->onDisconnect(this);
+        }
     }
     bool isConnected() const { return connected_; }
+
+    BLECharacteristic* simFindCharacteristic(const char* uuid) {
+        for (auto& s : services_) {
+            BLECharacteristic* c = s->getCharacteristic(uuid);
+            if (c) return c;
+        }
+        return nullptr;
+    }
 
 private:
     BLEServerCallbacks* cb_ = nullptr;
@@ -169,9 +199,12 @@ class BLEDevice {
 public:
     static void init(const char* name) { sim::log_line("[ble] init \"%s\"", name ? name : ""); }
     static void deinit() {}
-    static BLEServer* createServer() {
+    static int setMTU(uint16_t) { return 0; }
+    static BLEServer& simServerInstance() {
         static BLEServer s;
-        return &s;
+        return s;
     }
+    static BLEServer* createServer() { return &simServerInstance(); }
+    static BLEServer* simServer() { return &simServerInstance(); }
     static void startAdvertising() {}
 };

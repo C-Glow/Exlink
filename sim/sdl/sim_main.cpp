@@ -30,6 +30,7 @@
 #include "layout_check.h"
 #include "sim_autopilot.h"
 #include "sim_hw.h"
+#include "sim_ota_test.h"
 #include "assets/icons.h"
 #include "hal/i2c_bus.h"
 #include "hal/log.h"
@@ -66,6 +67,7 @@ struct Options {
     int         fps        = 60;
     const char* autopilot  = nullptr;
     bool        dumpMenu   = false; ///< 打印主菜单合并视图，检查 catalog 与真实菜单是否同步
+    bool        otaSelftest = false; ///< BLE OTA 端到端自检脚本
     int         stealAt    = -1;   ///< 第 N 帧把串口消费权抢给 BLE 桥接
     int         pushAt     = -1;   ///< 第 N 帧连续 push 超过深度上限，验证栈深钳位
     int         pushTimes  = 8;
@@ -102,6 +104,8 @@ void parse_args(int argc, char** argv) {
             g_opt.digit = atoi(argv[++i]);
         } else if (!strcmp(a, "--dump-menu")) {
             g_opt.dumpMenu = true;
+        } else if (!strcmp(a, "--ota-selftest")) {
+            g_opt.otaSelftest = true;
         } else if (!strcmp(a, "--steal-at") && i + 1 < argc) {
             g_opt.stealAt = atoi(argv[++i]);
         } else if (!strcmp(a, "--push-at") && i + 1 < argc) {
@@ -124,6 +128,7 @@ void parse_args(int argc, char** argv) {
                 "  --digit-at N      第 N 帧按下 --digit 指定的数字键\n"
                 "  --digit K         数字键序号 1..8（落到 kAppCatalog[K]）\n"
                 "  --dump-menu       打印主菜单项（label / 目标 AppId / 槽位）后退出\n"
+                "  --ota-selftest    BLE OTA 端到端自检（配 --app OTA --autopilot ota-page）\n"
                 "  --steal-at N      第 N 帧把串口消费权抢给 BLE 桥接（验证互斥）\n"
                 "  --push-at N       第 N 帧连续 push（配 --push-times，验证栈深钳位）\n"
                 "  --fast            无人值守快进：关 vsync 尽快出帧（出图 / CI 用）\n"
@@ -182,7 +187,7 @@ bool goto_app(const char* name) {
 
 // ------------------------------ 布局转储 ------------------------------
 
-// 取 label 文本或 textarea 当前内容供无人值守断言，其它控件返回空。
+// 取 label 文本、textarea 当前内容或 dropdown 选中项文本供无人值守断言，其它控件返回空。
 std::string obj_text(lv_obj_t* obj) {
     if (!obj) return std::string();
     if (lv_obj_check_type(obj, &lv_label_class)) {
@@ -192,6 +197,12 @@ std::string obj_text(lv_obj_t* obj) {
     if (lv_obj_check_type(obj, &lv_textarea_class)) {
         const char* t = lv_textarea_get_text(obj);
         return t ? std::string(t) : std::string();
+    }
+    if (lv_obj_check_type(obj, &lv_dropdown_class)) {
+        // lv_dropdown_get_text 返回的是附加文本，选中项要用 get_selected_str 取。
+        char buf[32];
+        lv_dropdown_get_selected_str(obj, buf, sizeof(buf));
+        return std::string(buf);
     }
     return std::string();
 }
@@ -232,6 +243,16 @@ void dump_layout() {
            (int)AppManager::instance().atHome(), cur ? cur->name() : "-",
            AppManager::instance().depth(), scrCbs);
     dump_tree(lv_scr_act(), 0);
+    // dropdown 的选项列表挂在 top layer 上，不在 scr 子树里；仅在有可见弹出物时打印。
+    lv_obj_t* top = lv_layer_top();
+    uint32_t topN = lv_obj_get_child_cnt(top);
+    for (uint32_t i = 0; i < topN; i++) {
+        lv_obj_t* c = lv_obj_get_child(top, i);
+        if (!lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) {
+            dump_tree(top, 0);
+            break;
+        }
+    }
 }
 
 // 主菜单完全由 catalog 的 menu_slot 排序生成，这里打印其真正渲染的项，便于发现
@@ -259,10 +280,8 @@ void enter_app_by_digit(int i) {
         return;
     }
     const AppEntry& e = kAppCatalog[i + 1];
-    if (!e.factory) return;
-    App* a = &e.factory();
-    if (!a) return;
-    sim::log_line("[sim] -> %s", a->name());
+    if (!e.create) return;
+    sim::log_line("[sim] -> %s", e.name);
     AppManager::instance().push(e.id);
 }
 
@@ -371,6 +390,7 @@ int main(int argc, char** argv) {
     bool quit  = false;
     int  frame = 0;
     while (!quit) {
+        if (g_opt.otaSelftest) sim_ota_test::tick(frame);
         // 自动操作注入必须在 sim_pump() 前：真实鼠标事件在 sim_pump() 内、
         // lv_timer_handler() 前处理，否则注入的触摸会凭空多等一整帧（~16ms）。
         sim_auto::tick(frame, [](int x, int y, bool down) {
@@ -436,5 +456,12 @@ int main(int argc, char** argv) {
     printf("[perf] flushed_px=%llu frames=%d\n",
            (unsigned long long)hal::display::sim_flushed_px(), frame);
     sim::log_line("[sim] exit after %d frames", frame);
+    if (g_opt.otaSelftest) {
+        if (!sim_ota_test::passed()) {
+            sim::log_line("[ota_test] FAILED (not passed before exit)");
+            return 1;
+        }
+        sim::log_line("[ota_test] PASSED");
+    }
     return 0;
 }

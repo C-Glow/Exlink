@@ -1,5 +1,6 @@
 #include "power_app.h"
 #include <Arduino.h>
+#include <new>
 #include <stdio.h>
 #include "domain/every.h"
 #include "domain/fmt.h"
@@ -78,9 +79,6 @@ public:
         }
     }
 
-public:
-    static PowerApp& instance() { static PowerApp app; return app; }
-
 private:
     lv_obj_t* makeValueLabel(uint32_t color, int x, int y) {
         lv_obj_t* lbl = lv_label_create(lv_scr_act());
@@ -117,9 +115,14 @@ private:
 
     void makeControlButtons() {
         static lv_style_t focusStyle;
-        lv_style_init(&focusStyle);
-        lv_style_set_border_color(&focusStyle, lv_color_hex(ui::color::kAccent));
-        lv_style_set_border_width(&focusStyle, 2);
+        // lv_style_init 只清零不释放旧属性数组；静态样式只初始化一次，避免每次进页面泄漏堆。
+        static bool focusStyleInited = false;
+        if (!focusStyleInited) {
+            focusStyleInited = true;
+            lv_style_init(&focusStyle);
+            lv_style_set_border_color(&focusStyle, lv_color_hex(ui::color::kAccent));
+            lv_style_set_border_width(&focusStyle, 2);
+        }
 
         struct BtnDef { const char* text; lv_event_cb_t cb; int x, y, w, h; };
         const BtnDef defs[] = {
@@ -138,7 +141,7 @@ private:
             lv_obj_t* btn = ui::make_button(lv_scr_act(), d.text, font, d.w, d.h, ui::ButtonKind::kGhost);
             lv_obj_set_pos(btn, d.x, d.y);
             lv_obj_add_style(btn, &focusStyle, LV_STATE_FOCUSED);
-            lv_obj_add_event_cb(btn, d.cb, LV_EVENT_CLICKED, NULL);
+            lv_obj_add_event_cb(btn, d.cb, LV_EVENT_CLICKED, this);
             // 电源键是主操作，用强调色；其余按键保持统一文本色，避免多色噪点。
             ui::set_button_text_color(btn, d.h == 83 ? ui::color::kAccent : ui::color::kText);
             lv_group_add_obj(group_, btn);
@@ -152,8 +155,14 @@ private:
         drivers::gpio_out::power_set(on);
         hal::log::info("PWR", "output %s", on ? "on" : "off");
     }
-    static void vupCb(lv_event_t*)   { instance().digipotDec(); }
-    static void vdownCb(lv_event_t*) { instance().digipotInc(); }
+    static void vupCb(lv_event_t* e) {
+        auto* self = static_cast<PowerApp*>(lv_event_get_user_data(e));
+        if (self) self->digipotDec();
+    }
+    static void vdownCb(lv_event_t* e) {
+        auto* self = static_cast<PowerApp*>(lv_event_get_user_data(e));
+        if (self) self->digipotInc();
+    }
     static void v11Cb(lv_event_t*)   { drivers::digipot::write(0x10); hal::log::info("PWR", "preset 11V"); }
     static void v5Cb(lv_event_t*)    { drivers::digipot::write(0x2C); hal::log::info("PWR", "preset 5V"); }
     static void v3Cb(lv_event_t*)    { drivers::digipot::write(0x56); hal::log::info("PWR", "preset 3V3"); }
@@ -182,4 +191,4 @@ private:
 
 } // namespace
 
-App& power_app() { return PowerApp::instance(); }
+App* power_create() { return new (std::nothrow) PowerApp; }

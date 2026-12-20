@@ -1,4 +1,5 @@
 #include "pinmap_app.h"
+#include <new>
 #include "ui/ui.h"
 using ui::pin_badge;
 using ui::PinBadge;
@@ -54,7 +55,6 @@ public:
 };
 } // namespace
 
-App& pinmap_app() {
-    static PinmapApp app;
-    return app;
+App* pinmap_create() {
+    return new (std::nothrow) PinmapApp;
 }

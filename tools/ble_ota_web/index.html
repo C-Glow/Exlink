@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Exlink BLE OTA Updater</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div>
+        <h1>Exlink BLE OTA Updater</h1>
+        <p class="subtitle">Firmware upload over Web Bluetooth · Desktop Chrome / Edge</p>
+      </div>
+      <span id="supportBadge" class="badge">Checking browser…</span>
+    </header>
+
+    <div id="unsupportedBanner" class="banner error hidden" role="alert"></div>
+
+    <div class="grid">
+      <section class="card">
+        <h2><span class="step">1</span> Connect device</h2>
+        <p class="muted">Start the Exlink OTA service, then connect from the PC's Bluetooth adapter.</p>
+        <div class="actions">
+          <button id="connectBtn" class="btn primary" type="button">Connect device…</button>
+          <button id="disconnectBtn" class="btn" type="button" disabled>Disconnect</button>
+        </div>
+        <dl class="facts">
+          <div><dt>Connection</dt><dd id="connState">Disconnected</dd></div>
+          <div><dt>Device state</dt><dd id="devState">—</dd></div>
+        </dl>
+        <p class="hint">Single BLE central: disconnect the phone app from Exlink before connecting here.</p>
+      </section>
+
+      <section class="card">
+        <h2><span class="step">2</span> Choose firmware</h2>
+        <p class="muted">The <code>.bin</code> file is read locally in this page and never uploaded to a server.</p>
+        <div class="actions">
+          <label id="fileBtn" class="btn file-label" for="fileInput">Select firmware .bin…</label>
+          <input id="fileInput" type="file" accept=".bin,application/octet-stream" hidden>
+        </div>
+        <dl class="facts">
+          <div><dt>File</dt><dd id="fileState">No file selected</dd></div>
+          <div><dt>Size</dt><dd id="fileSize">—</dd></div>
+          <div><dt>SHA-256</dt><dd id="fileHash" class="mono">—</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <section class="card transfer">
+      <h2><span class="step">3</span> Probe &amp; upload</h2>
+      <div class="lockup">
+        <div class="probe-row">
+          <label class="check"><input id="fastMode" type="checkbox" disabled> Fast mode (write without response)</label>
+          <span id="probeState" class="muted">Connect to probe this browser's write limit.</span>
+        </div>
+        <div id="banner" class="banner hidden" role="status"></div>
+        <div class="progress-head">
+          <span id="phaseLabel">Waiting for a device</span>
+          <span id="percentLabel">0%</span>
+        </div>
+        <progress id="progress" max="100" value="0"></progress>
+        <div class="stats">
+          <span id="bytesLabel">0 / 0 B</span>
+          <span id="rateLabel">—</span>
+          <span id="etaLabel">—</span>
+        </div>
+        <div class="actions">
+          <button id="uploadBtn" class="btn primary" type="button" disabled>Start upload</button>
+          <button id="cancelBtn" class="btn danger" type="button" disabled>Cancel</button>
+        </div>
+        <p class="hint">On Exlink: Settings → OTA Upgrade → Start Update. The device stays armed for 120 s and cancels the upload when you leave its OTA page.</p>
+      </div>
+    </section>
+
+    <section class="card log-card">
+      <div class="log-head">
+        <h2>Log</h2>
+        <button id="clearLogBtn" class="btn small" type="button">Clear</button>
+      </div>
+      <div id="log" class="log" aria-live="polite"></div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

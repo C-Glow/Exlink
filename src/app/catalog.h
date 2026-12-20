@@ -21,12 +21,13 @@ enum class AppId : uint8_t {
     Wireless,
     Game2048,
     Settings,
+    Ota,
     COUNT
 };
 
 struct AppEntry {
     AppId         id;
-    App&        (*factory)();   ///< 返回 App 单例引用
+    App*        (*create)();    ///< 返回新实例；每次进入都调用，失败返回 nullptr
     const char*   name;         ///< 必须与 App::name() 逐字节一致
     const char*   menu_label;   ///< 主菜单文字；nullptr 表示不进菜单
     const void*   icon;         ///< const lv_img_dsc_t*；nullptr 表示无图标

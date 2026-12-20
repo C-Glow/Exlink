@@ -10,6 +10,7 @@
  *
  * 主菜单常驻栈底，不被 pop。返回方式为右滑手势或长按 PUSH 键；
  * 子界面按无顶栏坐标排布，因此不绘制返回顶栏。
+ * 栈里只存 AppId，每次进入（含 pop 返回）都新建实例，退出即销毁。
  */
 class AppManager : public Navigator {
 public:
@@ -35,8 +36,8 @@ public:
     /** @brief 给当前屏幕及其控件树挂载返回手势。 */
     void enableSwipeBack();
 
-    /** @brief 返回栈顶 App；空栈返回 nullptr。 */
-    App* current() { return depth_ ? stack_[depth_ - 1] : nullptr; }
+    /** @brief 返回当前 App；空栈返回 nullptr。 */
+    App* current() { return current_; }
 
     /// @name AppContext::nav 回调实现
     /// @{
@@ -51,7 +52,12 @@ public:
 private:
     AppManager();
 
-    void enter(AppId id);
+    /** @brief 按目录表创建新实例；目录项缺失或分配失败返回 nullptr。 */
+    static App* createApp(AppId id);
+    /** @brief 退出并销毁当前实例，再清空屏幕上的界面对象。 */
+    void destroyCurrent();
+    /** @brief 接管新实例：注入上下文、设为当前实例、建界面、挂手势；不维护导航栈。 */
+    void activate(App* app);
 
     static void gesture_cb(lv_event_t* e);
     static void longPressBack_cb(lv_event_t* e);
@@ -60,10 +66,11 @@ private:
 
     /// 主菜单 + 两级子页 + 余量；定长数组避免运行时堆分配引起延迟抖动。
     static constexpr int kMaxDepth = 4;
-    App* stack_[kMaxDepth] = {};
-    int  depth_ = 0;
+    App*  current_ = nullptr;              ///< 独占当前实例的所有权
+    AppId stack_[kMaxDepth] = {};          ///< 返回时按 id 重建父页面
+    int   depth_ = 0;
 
-    BackgroundService* services_[4] = {};
+    BackgroundService* services_[5] = {};
     int serviceCount_ = 0;
 
     /// 屏幕对象持久存在，回调只绑定一次，避免重复绑定导致一次手势多次 pop。

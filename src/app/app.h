@@ -24,6 +24,8 @@ public:
      * @param now_ms 本帧统一时间戳；集中传入可避免各模块自行取时造成节流窗口错位。
      */
     virtual void onLoop(uint32_t now_ms) { (void)now_ms; }
+    /** @brief 当前是否允许返回上一页；升级收尾等关键流程可临时拦截全局返回。 */
+    virtual bool allow_back() const { return true; }
 
     /**
      * @brief 注入导航上下文，框架在进入 App 前调用。

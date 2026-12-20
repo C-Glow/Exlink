@@ -45,30 +45,49 @@ void AppManager::registerService(BackgroundService* svc) {
 }
 
 const char* AppManager::current_name() const {
-    App* a = depth_ ? stack_[depth_ - 1] : nullptr;
-    return (a && a->name()) ? a->name() : "-";
+    return (current_ && current_->name()) ? current_->name() : "-";
 }
 
-// 所有进入 App 的路径都收敛到这里：查表、注入上下文、建界面、挂手势。
-void AppManager::enter(AppId id) {
+App* AppManager::createApp(AppId id) {
     const AppEntry* e = catalog_find(id);
-    if (!e || !e->factory) {
+    if (!e || !e->create) {
         hal::log::error("NAV", "unknown app id=%u", static_cast<unsigned>(id));
-        return;
+        return nullptr;
     }
-    App* app = &e->factory();
+    App* app = e->create();
+    if (!app) {
+        hal::log::error("NAV", "create failed id=%u", static_cast<unsigned>(id));
+        return nullptr;
+    }
+    return app;
+}
 
-    app->set_context(&ctx_);
-    stack_[depth_++] = app;
+void AppManager::destroyCurrent() {
+    if (current_) {
+        current_->onExit();
+        delete current_;
+        current_ = nullptr;
+    }
+    // 界面对象由框架统一回收；必须放在旧实例 onExit() 之后，避免旧实例再碰已释放的控件。
     lv_obj_clean(lv_scr_act());
+}
+
+void AppManager::activate(App* app) {
+    app->set_context(&ctx_);
+    current_ = app;
     app->onEnter();
     enableSwipeBack();
-    hal::log::info("NAV", "enter %s, depth=%d", current_name(), depth_);
 }
 
 void AppManager::start(AppId home) {
+    // 先创建再销毁：创建失败时保留原界面与栈。
+    App* app = createApp(home);
+    if (!app) return;
+    destroyCurrent();
     depth_ = 0;
-    enter(home);
+    stack_[depth_++] = home;
+    activate(app);
+    hal::log::info("NAV", "enter %s, depth=%d", current_name(), depth_);
 }
 
 void AppManager::push(AppId id) {
@@ -76,8 +95,12 @@ void AppManager::push(AppId id) {
         hal::log::warn("NAV", "stack full (%d), drop id=%u", kMaxDepth, static_cast<unsigned>(id));
         return;
     }
-    if (depth_) stack_[depth_ - 1]->onExit();
-    enter(id);
+    App* app = createApp(id);
+    if (!app) return;
+    destroyCurrent();
+    stack_[depth_++] = id;
+    activate(app);
+    hal::log::info("NAV", "enter %s, depth=%d", current_name(), depth_);
 }
 
 void AppManager::enableSwipeBack() {
@@ -145,24 +168,26 @@ void AppManager::gesture_cb(lv_event_t* e) {
 
 void AppManager::pop() {
     if (depth_ <= 1) return;
+    if (current_ && !current_->allow_back()) return;
 
     // 触发 pop 时手指仍可能按在屏上，先等到松手，避免 RELEASED/CLICKED
     // 派发给刚重建的界面造成“退出后又进入”。
     lv_indev_t* indev = lv_indev_get_act();
     if (indev) lv_indev_wait_release(indev);
 
-    stack_[depth_ - 1]->onExit();
-    stack_[depth_ - 1] = nullptr;
+    // 恢复的父页面同样新建实例；创建失败时停在当前界面，栈不变。
+    AppId parent = stack_[depth_ - 2];
+    App* app = createApp(parent);
+    if (!app) return;
+    destroyCurrent();
     depth_--;
-    lv_obj_clean(lv_scr_act());
-    stack_[depth_ - 1]->onEnter();
-    // 恢复出的界面控件是新建的，必须重新挂手势。
-    enableSwipeBack();
+    activate(app);
+    // 保留原 pop 日志格式：设置页、导航等既有自检按 "back to" 断言返回路径。
     hal::log::info("NAV", "back to %s, depth=%d", current_name(), depth_);
 }
 
 void AppManager::loop(uint32_t now_ms) {
-    if (depth_) stack_[depth_ - 1]->onLoop(now_ms);
+    if (current_) current_->onLoop(now_ms);
     for (int i = 0; i < serviceCount_; i++) services_[i]->tick(now_ms);
 }
 

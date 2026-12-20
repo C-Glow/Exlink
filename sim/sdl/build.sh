@@ -159,9 +159,14 @@ done
 # ---------------- [4/4] 链接 ----------------
 echo "[4/4] 链接..."
 find "$OBJ" -name '*.o' -print0 > "$OUT/objs.txt"
-# 工程路径含空格，必须用 NUL 分隔逐个传参
-( IFS=$'\n'; readarray -d '' OBJS < "$OUT/objs.txt"; exec "$CXX" -o "$OUT/exlink_sim.exe" "${OBJS[@]}" \
-    -L"$SDL_ROOT_W/lib" -lSDL3 -static-libgcc -static-libstdc++ )
+# 工程路径含空格且对象文件多，Windows 命令行长度有限：用响应文件逐个引用。
+LINK_RSP="$OUT/link.rsp"
+: > "$LINK_RSP"
+while IFS= read -r -d '' obj; do
+  printf '"%s"\n' "$(cygpath -m "$obj")" >> "$LINK_RSP"
+done < "$OUT/objs.txt"
+printf '"%s"\n' -o "$(cygpath -m "$OUT/exlink_sim.exe")" -L"$SDL_ROOT_W/lib" -lSDL3 -static-libgcc -static-libstdc++ >> "$LINK_RSP"
+"$CXX" @"$LINK_RSP"
 
 # 运行时需要 SDL3.dll 与 exe 同目录
 if [ -f "$SDL_ROOT_W/bin/SDL3.dll" ]; then

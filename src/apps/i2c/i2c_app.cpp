@@ -1,5 +1,6 @@
 #include "i2c_app.h"
 
+#include <new>
 #include <stdio.h>
 
 #include "drivers/i2c_scanner.h"
@@ -43,7 +44,7 @@ public:
 
         scanBtn_ = ui::make_button(lv_scr_act(), "SCAN", &lv_font_montserrat_24, 90, 45);
         lv_obj_set_pos(scanBtn_, 194, 20);
-        lv_obj_add_event_cb(scanBtn_, scan_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(scanBtn_, scan_cb, LV_EVENT_CLICKED, this);
     }
 
     void onExit() override {
@@ -81,12 +82,10 @@ public:
     }
 
 private:
-public:
-    // 单例访问：onEnter 与事件回调操作同一个对象。
-    static I2cApp& instance() { static I2cApp app; return app; }
-
-private:
-    static void scan_cb(lv_event_t*) { instance().scan(); }
+    static void scan_cb(lv_event_t* e) {
+        auto* self = static_cast<I2cApp*>(lv_event_get_user_data(e));
+        if (self) self->scan();
+    }
 
     void scan() {
         if (scanning_) return;
@@ -108,4 +107,4 @@ private:
 
 } // namespace
 
-App& i2c_app() { return I2cApp::instance(); }
+App* i2c_create() { return new (std::nothrow) I2cApp; }

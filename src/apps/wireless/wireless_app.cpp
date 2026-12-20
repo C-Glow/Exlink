@@ -1,6 +1,7 @@
 #include "wireless_app.h"
 
 #include <Arduino.h>
+#include <new>
 
 #include "services/ble_uart.h"
 #include "services/serial_router.h"
@@ -58,7 +59,7 @@ public:
             if (kBauds[i] == cur) { sel = i; break; }
         }
         lv_dropdown_set_selected(baudList_, sel);
-        lv_obj_add_event_cb(baudList_, baudChanged_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        lv_obj_add_event_cb(baudList_, baudChanged_cb, LV_EVENT_VALUE_CHANGED, this);
         ui::style_dropdown(baudList_);
 
         area_ = lv_textarea_create(lv_scr_act());
@@ -68,6 +69,7 @@ public:
         ui::style_textarea(area_);
 
         // sink 是裸函数指针，退出界面必须置空，避免向已销毁的 textarea 写入。
+        s_active_ = this;
         services::ble_uart().set_text_sink(sink_cb);
 
         // 由桥接服务占用串口消费权，避免 UART 工具同时读取。
@@ -76,18 +78,19 @@ public:
 
     void onExit() override {
         services::ble_uart().set_text_sink(nullptr);
+        s_active_ = nullptr;
         services::serial_router_release(services::SerialConsumer::BleBridge);
     }
 
 private:
-public:
-    // 单例访问：onEnter 与事件回调操作同一个对象。
-    static WirelessApp& instance() { static WirelessApp app; return app; }
+    // BLE 服务只保存裸 sink 函数指针、无上下文参数，用指向当前实例的静态指针转接；
+    // onExit 先撤 sink 再清指针，保证回调永远不会碰到已销毁的 textarea。
+    static WirelessApp* s_active_;
 
-private:
     static void sink_cb(const char* text) {
-        lv_textarea_add_text(instance().area_, text);
-        lv_textarea_add_text(instance().area_, "\n");
+        if (!s_active_ || !s_active_->area_) return;
+        lv_textarea_add_text(s_active_->area_, text);
+        lv_textarea_add_text(s_active_->area_, "\n");
     }
 
     static void baudChanged_cb(lv_event_t* e) {
@@ -101,6 +104,8 @@ private:
     lv_obj_t* baudList_ = nullptr;
 };
 
+WirelessApp* WirelessApp::s_active_ = nullptr;
+
 } // namespace
 
-App& wireless_app() { return WirelessApp::instance(); }
+App* wireless_create() { return new (std::nothrow) WirelessApp; }

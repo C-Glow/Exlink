@@ -1,6 +1,7 @@
 #include "freq_app.h"
 
 #include <Arduino.h>
+#include <new>
 #include <stdio.h>
 #include "domain/freq_measure.h"
 #include "drivers/pulse_counter.h"
@@ -68,14 +69,10 @@ public:
     }
 
 private:
-public:
-    // 单例访问：onEnter 与事件回调操作同一个对象。
-    static FreqApp& instance() { static FreqApp app; return app; }
-
     lv_obj_t* freqLbl_ = nullptr;
     uint32_t lastReadMs_ = 0;
 };
 
 } // namespace
 
-App& freq_app() { return FreqApp::instance(); }
+App* freq_create() { return new (std::nothrow) FreqApp; }

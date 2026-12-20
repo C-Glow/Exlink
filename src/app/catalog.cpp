@@ -13,22 +13,24 @@
 #include "apps/wireless/wireless_app.h"
 #include "apps/game2048/game2048_app.h"
 #include "apps/settings/settings_app.h"
+#include "apps/ota/ota_app.h"
 #include "assets/icons.h"
 
 // 表的顺序是 sim 数字键映射的依据（下标 1..9），不能调整；
 // 主菜单顺序由 menu_slot 决定，两套顺序互不干涉。
 const AppEntry kAppCatalog[] = {
-    {AppId::Home,     &home_app,     "HOME",       nullptr,        nullptr,          -1},
-    {AppId::PinMap,   &pinmap_app,   "Pin Map",    "Pin Map",      &home_pinmap_png,       0},
-    {AppId::Power,    &power_app,    "DC POWER",   "DC POWER",     &home_power_png,        1},
-    {AppId::Pwm,      &pwm_app,      "PWM OUT",    "PWM OUT",      &home_pwm_png,          2},
-    {AppId::I2c,      &i2c_app,      "I2C SCAN",   "I2C SCAN",     &home_i2c_png,          4},
-    {AppId::Uart,     &uart_app,     "UART",       "UART",         &home_usarthelper_png,  3},
-    {AppId::Dso,      &dso_app,      "Simple DSO", "Simple DSO",   &home_DSO_png,          6},
-    {AppId::Freq,     &freq_app,     "FRE Count",  "FRE Count",    &home_FREcounter_png,   8},
-    {AppId::Wireless, &wireless_app, "BLE UART",   "BLE UART",     &home_wireless_png,     7},
-    {AppId::Game2048, &game2048_app, "2048",       "2048",         &home_game2048_png,    10},
-    {AppId::Settings, &settings_app, "Settings",   "Settings",     &home_settings_icon_png, 11},
+    {AppId::Home,     &home_create,     "HOME",       nullptr,        nullptr,          -1},
+    {AppId::PinMap,   &pinmap_create,   "Pin Map",    "Pin Map",      &home_pinmap_png,       0},
+    {AppId::Power,    &power_create,    "DC POWER",   "DC POWER",     &home_power_png,        1},
+    {AppId::Pwm,      &pwm_create,      "PWM OUT",    "PWM OUT",      &home_pwm_png,          2},
+    {AppId::I2c,      &i2c_create,      "I2C SCAN",   "I2C SCAN",     &home_i2c_png,          4},
+    {AppId::Uart,     &uart_create,     "UART",       "UART",         &home_usarthelper_png,  3},
+    {AppId::Dso,      &dso_create,      "Simple DSO", "Simple DSO",   &home_DSO_png,          6},
+    {AppId::Freq,     &freq_create,     "FRE Count",  "FRE Count",    &home_FREcounter_png,   8},
+    {AppId::Wireless, &wireless_create, "BLE UART",   "BLE UART",     &home_wireless_png,     7},
+    {AppId::Game2048, &game2048_create, "2048",       "2048",         &home_game2048_png,    10},
+    {AppId::Settings, &settings_create, "Settings",   "Settings",     &home_settings_icon_png, 11},
+    {AppId::Ota,      &ota_create,      "OTA",        nullptr,        nullptr,          -1},
 };
 const int kAppCatalogCount = (int)(sizeof(kAppCatalog) / sizeof(kAppCatalog[0]));
 

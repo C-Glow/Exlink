@@ -8,8 +8,10 @@
  */
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 class Preferences {
 public:
@@ -21,7 +23,11 @@ public:
     }
 
     void end() { ns_.clear(); }
-    bool clear() { return true; }
+    bool clear() {
+        store().erase(ns_);
+        bytes_store().erase(ns_);
+        return true;
+    }
 
     size_t putBool(const char* key, bool value) { return put(key, value ? 1u : 0u); }
 
@@ -35,6 +41,45 @@ public:
     uint8_t getUChar(const char* key, uint8_t defaultValue = 0) {
         const uint32_t* v = find(key);
         return v ? (uint8_t)*v : defaultValue;
+    }
+
+    size_t putBytes(const char* key, const void* value, size_t len) {
+        if (ns_.empty() || !key || !value) return 0;
+        auto& s = bytes_store()[ns_][key];
+        s.assign((const uint8_t*)value, (const uint8_t*)value + len);
+        return len;
+    }
+
+    size_t getBytesLength(const char* key) {
+        auto ns = bytes_store().find(ns_);
+        if (ns == bytes_store().end()) return 0;
+        auto it = ns->second.find(key ? key : "");
+        return it == ns->second.end() ? 0 : it->second.size();
+    }
+
+    size_t getBytes(const char* key, void* buf, size_t maxLen) {
+        auto ns = bytes_store().find(ns_);
+        if (ns == bytes_store().end() || !buf) return 0;
+        auto it = ns->second.find(key ? key : "");
+        if (it == ns->second.end()) return 0;
+        const size_t n = it->second.size() < maxLen ? it->second.size() : maxLen;
+        std::memcpy(buf, it->second.data(), n);
+        return n;
+    }
+
+    bool isKey(const char* key) const {
+        if (ns_.empty() || !key) return false;
+        auto ns = bytes_store().find(ns_);
+        if (ns != bytes_store().end() && ns->second.count(key) != 0) return true;
+        auto us = store().find(ns_);
+        return us != store().end() && us->second.count(key) != 0;
+    }
+
+    bool remove(const char* key) {
+        if (ns_.empty() || !key) return false;
+        store()[ns_].erase(key);
+        bytes_store()[ns_].erase(key);
+        return true;
     }
 
 private:
@@ -54,6 +99,11 @@ private:
 
     static std::map<std::string, std::map<std::string, uint32_t>>& store() {
         static std::map<std::string, std::map<std::string, uint32_t>> s;
+        return s;
+    }
+
+    static std::map<std::string, std::map<std::string, std::vector<uint8_t>>>& bytes_store() {
+        static std::map<std::string, std::map<std::string, std::vector<uint8_t>>> s;
         return s;
     }
 

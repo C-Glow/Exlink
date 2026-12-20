@@ -8,6 +8,7 @@
 #include "home_app.h"
 
 #include <Arduino.h>
+#include <new>
 #include <stdio.h>
 
 #include "app/app_context.h"
@@ -80,11 +81,13 @@ public:
         (void)now_ms;   // 静态桌面，无需每帧刷新
     }
 
-public:
-    static HomeApp& instance() { static HomeApp app; return app; }
-
 private:
     static void initStyles() {
+        // 静态样式只需初始化一次；lv_style_init 不会释放旧的属性数组，重复初始化会泄漏堆。
+        static bool inited = false;
+        if (inited) return;
+        inited = true;
+
         lv_style_init(&s_panel_);
         lv_style_set_bg_opa(&s_panel_, LV_OPA_TRANSP);
         lv_style_set_border_width(&s_panel_, 0);
@@ -143,7 +146,9 @@ private:
         lv_obj_set_pos(cell, r.x - panelX_, r.y - panelY_);
         lv_obj_clear_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(cell, click_cb, LV_EVENT_CLICKED, (void*)(intptr_t)idx);
+        cellCtx_[idx].self = this;
+        cellCtx_[idx].idx = idx;
+        lv_obj_add_event_cb(cell, click_cb, LV_EVENT_CLICKED, &cellCtx_[idx]);
         cells_[idx] = cell;
         return cell;
     }
@@ -239,13 +244,15 @@ private:
 
     // 回调只拿到下标，目标 AppId 由 catalog 决定；ctx_ 由框架在 onEnter 前注入。
     static void click_cb(lv_event_t* e) {
-        HomeApp& self = instance();
-        int idx = (int)(intptr_t)lv_event_get_user_data(e);
-        if (idx < 0 || idx >= self.menuCount_ || !self.ctx_ || !self.ctx_->nav.push) return;
+        auto* c = static_cast<CellCtx*>(lv_event_get_user_data(e));
+        if (!c || !c->self) return;
+        HomeApp* self = c->self;
+        int idx = c->idx;
+        if (idx < 0 || idx >= self->menuCount_ || !self->ctx_ || !self->ctx_->nav.push) return;
         int n = 0;
         const MenuEntry* items = catalog_menu_items(&n);
         if (idx >= n) return;
-        self.ctx_->nav.push((uint8_t)items[idx].target, self.ctx_->self);
+        self->ctx_->nav.push((uint8_t)items[idx].target, self->ctx_->self);
     }
 
     static void focus_cb(lv_event_t* e) {
@@ -255,6 +262,9 @@ private:
 
     lv_obj_t* panel_ = nullptr;
     static constexpr int kMaxCells = 12;   // 菜单上限：当前 10 个 App + 2 个别名
+    // 格子回调需要“哪个实例 + 哪个下标”，单个 user_data 只能传结构体地址；数组成员地址稳定。
+    struct CellCtx { HomeApp* self; int idx; };
+    CellCtx cellCtx_[kMaxCells] = {};
     lv_obj_t* cells_[kMaxCells] = {};
     int menuCount_ = 0;
     bool listMode_ = false;
@@ -275,4 +285,4 @@ private:
 
 } // namespace
 
-App& home_app() { return HomeApp::instance(); }
+App* home_create() { return new HomeApp; }

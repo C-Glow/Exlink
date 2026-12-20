@@ -141,6 +141,11 @@ bool load(const char* name) {
         tap(230, 241, 197);  // RESET
         return true;
     }
+    if (!strcmp(name, "ota-page")) {
+        // OTA 页面 Start Update 按钮中心（26+125/2, 198+32/2）；武装后由 --ota-selftest 注入 GATT 帧。
+        tap(20, 88, 214);
+        return true;
+    }
     if (!strcmp(name, "settings-back")) {
         // 设置页：改 MID → 关提示音 → 点 BACK 回主菜单 → 再点 Settings 格重进 → 打开提示音，
         // 应沿用离开前保留的 MID 档位（试响占空比 12）。
@@ -213,6 +218,16 @@ bool load(const char* name) {
         tap(20, 176, 22);
         tap(40, 176, 49);
         tap(60, 176, 76);
+        return true;
+    }
+    if (!strcmp(name, "uart-baud-reset")) {
+        // 串口助手：展开 baud 下拉框，选中弹出列表里可见的 230400（列表 190,70 94x170，
+        // 该项行中心在 y=154；列表被滚到当前选中项附近，9600 不在可见区），
+        // 再右滑回主菜单重进 UART。常驻单例会保留 230400；每次进入新建实例应回默认 115200。
+        tap(20, 237, 50);   // baud 下拉框 (190,30) 94x40 的中心
+        tap(40, 237, 154);  // 选 230400，弹出列表关闭
+        swipe(80, 20, 120, 280, 120, 14);   // 右滑返回主菜单
+        tap(120, 252, 42);  // 主菜单 UART 格子 (221,4) 63x76 的中心
         return true;
     }
     return false;
