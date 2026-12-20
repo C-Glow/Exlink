@@ -13,6 +13,18 @@ void bubble_events(lv_obj_t* obj) {
     for (uint32_t i = 0; i < n; i++) bubble_events(lv_obj_get_child(obj, i));
 }
 
+// 按压点落在可纵向滚动的容器内时，把拖动交给 LVGL 滚动；
+// 只有内容已滚到边界或无滚动容器时才吞掉拖动，避免松手误点。
+bool can_scroll_vertically(lv_obj_t* obj, int32_t dy) {
+    for (lv_obj_t* p = obj; p && lv_obj_get_parent(p); p = lv_obj_get_parent(p)) {
+        if (!lv_obj_has_flag(p, LV_OBJ_FLAG_SCROLLABLE)) continue;
+        if ((lv_obj_get_scroll_dir(p) & LV_DIR_VER) == 0) continue;
+        if (dy > 0) return lv_obj_get_scroll_top(p) > 0;
+        if (dy < 0) return lv_obj_get_scroll_bottom(p) > 0;
+    }
+    return false;
+}
+
 } // namespace
 
 AppManager::AppManager() {
@@ -92,7 +104,8 @@ void AppManager::press_cb(lv_event_t*) {
 
 void AppManager::pressing_cb(lv_event_t*) {
     // 界面没有可滚动对象，LVGL 8 只在触摸滚动过对象时才抑制 CLICKED；
-    // 这里主动吞掉超过阈值的拖动，避免滑动后松手误点进 App。
+    // 这里主动吞掉超过阈值的拖动，避免滑动后松手误点进 App；
+    // 列表主菜单等可滚动容器内的纵向拖动放行给 LVGL，滚动开始后同样不会补发点击。
     lv_indev_t* indev = lv_indev_get_act();
     if (!indev) return;
     lv_point_t p;
@@ -101,10 +114,14 @@ void AppManager::pressing_cb(lv_event_t*) {
     int32_t dy = p.y - instance().pressPt_.y;
     if (dx * dx + dy * dy <= kTapSlopPx * kTapSlopPx) return;
 
-    // 横向拖动留给手势回调识别返回；纵向拖动无语义，直接吞掉。
-    if (dx < 0) dx = -dx;
-    if (dy < 0) dy = -dy;
-    if (dy > dx) lv_indev_wait_release(indev);
+    // 横向拖动留给手势回调识别返回；纵向拖动可滚动时放行，否则直接吞掉。
+    int32_t adx = dx < 0 ? -dx : dx;
+    int32_t ady = dy < 0 ? -dy : dy;
+    if (ady > adx) {
+        lv_obj_t* act = lv_indev_get_obj_act();
+        if (act && can_scroll_vertically(act, dy)) return;
+        lv_indev_wait_release(indev);
+    }
 }
 
 void AppManager::longPressBack_cb(lv_event_t*) {

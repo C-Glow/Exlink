@@ -70,7 +70,7 @@ private:
     bool swipeBound_ = false;
 
     /// 点击与拖动的位移阈值（px）；无滚动对象时 LVGL 不会因位移取消 CLICKED。
-    static constexpr int32_t kTapSlopPx = 12;
+    static constexpr int32_t kTapSlopPx = 16;
     lv_point_t pressPt_ = {0, 0};
 
     AppContext ctx_;   ///< 传给 App 的导航上下文

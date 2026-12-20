@@ -22,32 +22,32 @@ public:
     const char* name() const override { return "BLE UART"; }
 
     void onEnter() override {
-        lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
+        ui::apply_screen(lv_scr_act());
 
         PinBadge badges[3] = {
-            {"1", "GND", 0x696969},
-            {"12", "RX", 0xFFA500},
-            {"13", "TX", 0xFFA500},
+            {"1", "GND", ui::pin_color::kGround},
+            {"12", "RX", ui::pin_color::kUart},
+            {"13", "TX", ui::pin_color::kUart},
         };
         pin_badge(lv_scr_act(), 26, 205, badges[0], ui::kBadgeFlat);
         pin_badge(lv_scr_act(), 76, 205, badges[1], ui::kBadgeFlat);
         pin_badge(lv_scr_act(), 126, 205, badges[2], ui::kBadgeFlat);
-        row_hint(lv_scr_act(), "#FFD700 ROW1#", 200, 210);
+        row_hint(lv_scr_act(), "#9FB2CC ROW1#", 200, 210);
 
         lv_obj_t* title = lv_label_create(lv_scr_act());
-        lv_obj_set_style_text_color(title, lv_color_hex(0x1E90FF), 0);
+        lv_obj_set_style_text_color(title, lv_color_hex(ui::color::kText), 0);
         lv_label_set_text(title, LV_SYMBOL_BLUETOOTH "BLE");
         lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
         lv_obj_set_pos(title, 26, 32);
 
         lv_obj_t* baudLbl = lv_label_create(lv_scr_act());
-        lv_label_set_text(baudLbl, "#00FFFF baudRate#");
+        lv_label_set_text(baudLbl, "baudRate");
+        lv_obj_set_style_text_color(baudLbl, lv_color_hex(ui::color::kTextDim), 0);
         lv_obj_set_style_text_font(baudLbl, &lv_font_montserrat_18, 0);
         lv_obj_set_pos(baudLbl, 190, 5);
-        lv_label_set_recolor(baudLbl, true);
 
         baudList_ = lv_dropdown_create(lv_scr_act());
-        lv_obj_set_size(baudList_, 105, 40);
+        lv_obj_set_size(baudList_, 94, 40);
         lv_obj_set_pos(baudList_, 190, 30);
         lv_dropdown_set_options(baudList_,
             "1200\n2400\n4800\n9600\n19200\n38400\n76800\n115200\n128000\n230400\n256000\n460800\n921600");
@@ -59,11 +59,13 @@ public:
         }
         lv_dropdown_set_selected(baudList_, sel);
         lv_obj_add_event_cb(baudList_, baudChanged_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        ui::style_dropdown(baudList_);
 
         area_ = lv_textarea_create(lv_scr_act());
-        lv_obj_set_size(area_, 269, 120);
+        lv_obj_set_size(area_, 258, 120);
         lv_obj_set_pos(area_, 26, 75);
         lv_textarea_set_placeholder_text(area_, "Use '\\n' as the end of the usart information");
+        ui::style_textarea(area_);
 
         // sink 是裸函数指针，退出界面必须置空，避免向已销毁的 textarea 写入。
         services::ble_uart().set_text_sink(sink_cb);

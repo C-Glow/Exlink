@@ -126,6 +126,88 @@ bool load(const char* name) {
         }
         return true;
     }
+    if (!strcmp(name, "settings")) {
+        // 设置页：切档试听 → 关提示音 → 关闭期间选 HIGH 只保存不发声 → 重开按保留档位试听
+        // → 再次关闭 → RESET 应回到默认 ON + LOW。按钮中心取自控件树：
+        // 开关(241,65)、LOW(153,109)、MID(203,109)、HIGH(253,109)、RESET(241,197)。
+        // 步进 30 帧：按钮换色有约 0.2s 的过渡，截图须落在过渡结束后。
+        tap(20, 203, 109);   // MID
+        tap(50, 253, 109);   // HIGH
+        tap(80, 153, 109);   // LOW
+        tap(110, 241, 65);   // OFF
+        tap(140, 253, 109);  // OFF 状态下选 HIGH
+        tap(170, 241, 65);   // ON，应以 HIGH 试响
+        tap(200, 241, 65);   // OFF
+        tap(230, 241, 197);  // RESET
+        return true;
+    }
+    if (!strcmp(name, "settings-back")) {
+        // 设置页：改 MID → 关提示音 → 点 BACK 回主菜单 → 再点 Settings 格重进 → 打开提示音，
+        // 应沿用离开前保留的 MID 档位（试响占空比 12）。
+        tap(20, 203, 109);   // MID
+        tap(50, 241, 65);    // OFF
+        tap(80, 250, 26);    // BACK
+        tap(110, 252, 198);  // 主菜单 Settings 格（slot 11：x 221..284, y 160..236）
+        tap(140, 241, 65);   // ON
+        return true;
+    }
+    if (!strcmp(name, "layout-list")) {
+        // HOME 网格 → Settings 切 LIST → BACK 回主菜单 → 在列表上纵向滑动。
+        tap(20, 252, 198);   // Settings 格
+        tap(50, 240, 153);   // LIST（Layout 卡片右半）
+        tap(80, 250, 26);    // BACK
+        g_swipes.push_back({110, 150, 200, 150, 70, 10});
+        return true;
+    }
+    if (!strcmp(name, "layout-list-top")) {
+        // 仅切到列表不滑动，用于检查列表首屏排版。
+        tap(20, 252, 198);
+        tap(50, 240, 153);
+        tap(80, 250, 26);
+        return true;
+    }
+    if (!strcmp(name, "layout-list-keys")) {
+        // 列表模式下三向键右移 8 行，焦点应滚入视野，再按下进入 FRE Count。
+        tap(20, 252, 198);
+        tap(50, 240, 153);
+        tap(80, 250, 26);
+        for (int i = 0; i < 8; i++) press(110 + i * 8, 0);
+        press(200, 2);
+        return true;
+    }
+    if (!strcmp(name, "layout-list-tap")) {
+        // 列表上滑后松手不应误触发；拖动停止后点可见行 I2C SCAN 应正常进入。
+        tap(20, 252, 198);
+        tap(50, 240, 153);
+        tap(80, 250, 26);
+        g_swipes.push_back({110, 150, 200, 150, 70, 10});
+        tap(170, 140, 225);
+        return true;
+    }
+    if (!strcmp(name, "kbd")) {
+        // PWM OUT：点 FRE 输入框弹出数字键盘，用于检查键盘左右留边。
+        tap(20, 130, 32);
+        return true;
+    }
+    if (!strcmp(name, "layout-reset")) {
+        // Settings 选 LIST 后 RESET，默认布局应回到 GRID。
+        tap(20, 252, 198);
+        tap(50, 240, 153);   // LIST
+        tap(80, 241, 197);   // RESET
+        tap(110, 250, 26);   // BACK
+        return true;
+    }
+    if (!strcmp(name, "layout-switch-grid")) {
+        // LIST 下三向键移到末尾 Settings 并进入，再点 GRID 切回网格。
+        tap(20, 252, 198);
+        tap(50, 240, 153);   // LIST
+        tap(80, 250, 26);    // BACK
+        for (int i = 0; i < 11; i++) press(110 + i * 8, 0);
+        press(210, 2);       // 进入 Settings
+        tap(240, 166, 153);  // GRID
+        tap(270, 250, 26);   // BACK
+        return true;
+    }
     if (!strcmp(name, "power-presets")) {
         // 功率计界面：依次点 11V / 5V / 3V3 预设。
         tap(20, 176, 22);

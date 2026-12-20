@@ -1,6 +1,6 @@
 # Exlink
 
-基于 **ESP32-S3** 的手持多功能仪器固件：一块 320×240 触摸屏 + 三向键，把引脚图、数控电源、PWM、串口、I2C 扫描、简易示波器、频率计、BLE 串口和小游戏装进同一个界面框架。
+基于 **ESP32-S3** 的手持多功能仪器固件：一块 320×240 触摸屏 + 三向键，把引脚图、数控电源、PWM、串口、I2C 扫描、简易示波器、频率计、BLE 串口、小游戏和设备设置装进同一个界面框架。
 
 固件用 **PlatformIO + Arduino + LVGL 8.2**，但整套 UI 与业务代码同时能在 PC 上以 **SDL3 仿真器**跑起来（同一份源码、同分辨率、同 `lv_conf.h`），因此界面改动不必上板就能验证。
 
@@ -27,7 +27,7 @@
 
 | App | 作用 | 实现要点 |
 |---|---|---|
-| **HOME** | 主菜单 | 几何由 `domain/menu_model.h` 决定，App 与布局测试同源 |
+| **HOME** | 主菜单 | 支持 4 列网格与单列纵向列表两种桌面布局，几何由 `domain/menu_model.h` 决定，App 与布局测试同源 |
 | **PIN MAP** | 引脚对照图 | 26 个徽章分两排，颜色区分功能组（电源 / 地 / UART / 控制） |
 | **DC POWER** | 数控电源 | MCP4017 数字电位器（I2C），预设与 `+/-` 走同一条写路径；INA226 反馈电压/电流/功率 |
 | **PWM OUT** | 可调 PWM 输出 | LEDC，频率/占空比可调 |
@@ -37,6 +37,7 @@
 | **FRE Count** | 频率计 | PCNT 脉冲计数 → `domain/freq_measure`（窗口是参数，不是魔法数） |
 | **BLE UART** | 蓝牙串口 | NUS（6E400001-…）风格 UUID，兼容手机端串口 App；第三方 BLE 类型只在 `drivers/ble_link.cpp` 内出现 |
 | **2048** | 小游戏 | 纯逻辑在 `domain/game2048`（可 host 单测），界面在 `apps/game2048`，手势滑动驱动盘面 |
+| **Settings** | 设备设置 | 按键提示音开关、三档音量、桌面布局（GRID / LIST）、恢复默认；`services/settings` 持久化到 NVS，提示音设置驱动 `hal/buzzer`（LEDC ch1） |
 
 ---
 
@@ -96,9 +97,9 @@ src/
 │   ├── app.h app_context.h nav.h
 │   ├── app_manager.*    App 栈与生命周期
 │   └── catalog.*        kAppCatalog：唯一一份"有哪些 App"
-├── apps/                10 个 App，一目录一个
-├── domain/              纯计算层（单位、INA 换算、频率、格式化、菜单几何、SPSC 环、2048）
-├── services/            有状态服务（ina、ble_uart、serial_router）
+├── apps/                11 个 App，一目录一个
+├── domain/              纯计算层（单位、INA 换算、频率、格式化、菜单几何、SPSC 环、2048、设置档位）
+├── services/            有状态服务（ina、ble_uart、serial_router、settings）
 ├── drivers/             器件驱动（ST7789、CST816T、MCP4017、INA、PCNT、LEDC、BLE、按键）
 ├── hal/                 板级抽象（i2c_bus、serial、log、adc_stream、display、buzzer、perf、pins）
 ├── ui/                  共用 UI 组件

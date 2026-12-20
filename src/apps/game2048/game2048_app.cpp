@@ -16,18 +16,19 @@
 
 #include "domain/game2048.h"
 #include "hal/input_events.h"
+#include "ui/ui.h"
 
 using domain::Dir;
 using domain::Game2048;
 
 namespace {
 
-constexpr uint32_t kColorBg     = 0x0B1220;
-constexpr uint32_t kColorFrame  = 0x101825;
-constexpr uint32_t kColorEmpty  = 0x1A2230;
-constexpr uint32_t kColorTitle  = 0x38BDF8;
-constexpr uint32_t kColorHint   = 0x7C8CA0;
-constexpr uint32_t kColorValue  = 0xE8F1FF;
+constexpr uint32_t kColorBg     = ui::color::kBg;
+constexpr uint32_t kColorFrame  = ui::color::kSurface;
+constexpr uint32_t kColorEmpty  = 0x1A2A40;
+constexpr uint32_t kColorTitle  = ui::color::kAccent;
+constexpr uint32_t kColorHint   = ui::color::kTextDim;
+constexpr uint32_t kColorValue  = ui::color::kText;
 
 // 机壳左右边缘会遮挡约 20~30px，内容限定在安全区内（实机标尺测量结论）。
 // 棋盘为 4*42 + 3*4 = 180，加上 3px 内边距后外框为 186x186。
@@ -83,7 +84,6 @@ public:
         lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(kColorBg), 0);
         lv_obj_set_style_pad_all(lv_scr_act(), 0, 0);
 
-        init_styles();
         build_header();
         build_board();
         build_overlay();
@@ -98,22 +98,6 @@ public:
     static Game2048App& instance() { static Game2048App app; return app; }
 
 private:
-    static void init_styles() {
-        lv_style_init(&s_btn_);
-        lv_style_set_bg_color(&s_btn_, lv_color_hex(0x1E3A5F));
-        lv_style_set_bg_opa(&s_btn_, LV_OPA_COVER);
-        lv_style_set_border_color(&s_btn_, lv_color_hex(0x2F5C8F));
-        lv_style_set_border_width(&s_btn_, 1);
-        lv_style_set_radius(&s_btn_, 6);
-        lv_style_set_pad_all(&s_btn_, 0);
-        lv_style_set_shadow_width(&s_btn_, 0);
-        lv_style_set_outline_width(&s_btn_, 0);
-
-        lv_style_init(&s_btn_press_);
-        lv_style_set_bg_color(&s_btn_press_, lv_color_hex(0x2563EB));
-        lv_style_set_border_color(&s_btn_press_, lv_color_hex(0x60A5FA));
-    }
-
     void build_header() {
         // 右侧列自上而下：标题 / SCORE / BEST / NEW / BACK / 状态；显式定高避免压到下一块。
         lv_obj_t* title = lv_label_create(lv_scr_act());
@@ -227,13 +211,13 @@ private:
         lv_obj_t* t = lv_label_create(overPanel_);
         lv_label_set_text(t, "GAME OVER");
         lv_obj_set_style_text_font(t, &lv_font_montserrat_16, 0);
-        lv_obj_set_style_text_color(t, lv_color_hex(0xF87171), 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(ui::color::kDanger), 0);
         lv_obj_align(t, LV_ALIGN_CENTER, 0, -22);
 
         overScoreLbl_ = lv_label_create(overPanel_);
         lv_label_set_text(overScoreLbl_, "SCORE 0");
         lv_obj_set_style_text_font(overScoreLbl_, &lv_font_montserrat_12, 0);
-        lv_obj_set_style_text_color(overScoreLbl_, lv_color_hex(0xE2ECFA), 0);
+        lv_obj_set_style_text_color(overScoreLbl_, lv_color_hex(ui::color::kText), 0);
         lv_obj_align(overScoreLbl_, LV_ALIGN_CENTER, 0, 4);
 
         lv_obj_t* hint = lv_label_create(overPanel_);
@@ -246,20 +230,8 @@ private:
     }
 
     lv_obj_t* make_button(int x, int y, int w, int h, const char* text, const lv_font_t* font) {
-        lv_obj_t* btn = lv_obj_create(lv_scr_act());
-        lv_obj_remove_style_all(btn);
-        lv_obj_add_style(btn, &s_btn_, 0);
-        lv_obj_add_style(btn, &s_btn_press_, LV_STATE_PRESSED);
-        lv_obj_set_size(btn, w, h);
+        lv_obj_t* btn = ui::make_button(lv_scr_act(), text, font, w, h);
         lv_obj_set_pos(btn, x, y);
-        lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-
-        lv_obj_t* lbl = lv_label_create(btn);
-        lv_label_set_text(lbl, text);
-        lv_obj_set_style_text_font(lbl, font, 0);
-        lv_obj_set_style_text_color(lbl, lv_color_hex(0xCBD5E1), 0);
-        lv_obj_clear_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_center(lbl);
         return btn;
     }
 
@@ -381,8 +353,6 @@ private:
     lv_point_t swipeStart_ = {};
     bool swipeConsumed_ = true;
 
-    inline static lv_style_t s_btn_{};
-    inline static lv_style_t s_btn_press_{};
 };
 
 } // namespace

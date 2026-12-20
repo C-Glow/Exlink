@@ -18,3 +18,19 @@ LV_IMG_DECLARE(pwmint_png);
 LV_IMG_DECLARE(FREcounter_png);
 LV_IMG_DECLARE(kobe_png);
 LV_IMG_DECLARE(game2048_png);
+LV_IMG_DECLARE(settings_icon_png);
+
+// 桌面图标预先合成到黑底并缩为 59px，绘制时按 1:1 直接拷贝，
+// 避免滚动重绘时逐像素做 alpha 混合和缩放。
+LV_IMG_DECLARE(home_pinmap_png);
+LV_IMG_DECLARE(home_power_png);
+LV_IMG_DECLARE(home_pwm_png);
+LV_IMG_DECLARE(home_usarthelper_png);
+LV_IMG_DECLARE(home_i2c_png);
+LV_IMG_DECLARE(home_voltmeter_png);
+LV_IMG_DECLARE(home_DSO_png);
+LV_IMG_DECLARE(home_wireless_png);
+LV_IMG_DECLARE(home_FREcounter_png);
+LV_IMG_DECLARE(home_readme_png);
+LV_IMG_DECLARE(home_game2048_png);
+LV_IMG_DECLARE(home_settings_icon_png);

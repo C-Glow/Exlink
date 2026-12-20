@@ -16,11 +16,21 @@ namespace hal {
 namespace display {
 
 static lv_disp_draw_buf_t draw_buf;
-// 绘制缓冲取 40 行：TFT_eSPI 在 ESP32-S3 上不支持 DMA，只能同步刷屏；
-// 缩小单次 flush 的最大阻塞时长，避免刷屏期间输入扫描被长时间卡住。
+// 双缓冲各取 40 行：一块通过 SPI DMA 发送时，LVGL 可在另一块继续渲染下一块，
+// 把软件绘制与 80MHz 总线传输的时间重叠起来。
 static constexpr int kDrawBufLines = 40;
-static lv_color_t buf[SCREEN_W * kDrawBufLines];
+alignas(4) static lv_color_t buf1[SCREEN_W * kDrawBufLines];
+alignas(4) static lv_color_t buf2[SCREEN_W * kDrawBufLines];
 lv_indev_t* keypad_indev = nullptr;
+
+static void disp_flush_done(void* ctx) {
+    lv_disp_flush_ready(static_cast<lv_disp_drv_t*>(ctx));
+}
+
+static void disp_wait_cb(lv_disp_drv_t*) {
+    // 紧等上一块 DMA：单块传输只有约 2.6ms，毫秒级 delay 会多睡近 1ms 拖慢刷新。
+    delayMicroseconds(50);
+}
 
 static void disp_flush_cb(lv_disp_drv_t* disp, const lv_area_t* area, lv_color_t* color_p) {
     uint32_t w = (area->x2 - area->x1 + 1);
@@ -28,9 +38,10 @@ static void disp_flush_cb(lv_disp_drv_t* disp, const lv_area_t* area, lv_color_t
     perf::spi_begin();
     // ST7789 需要大端像素；LV_COLOR_16_SWAP=0 时 LVGL 输出小端，必须交换。
     // 改为 LV_COLOR_16_SWAP=1 会导致已生成的小端图标颜色错乱。
-    drivers::panel_st7789::push_area(area->x1, area->y1, (int)w, (int)h, color_p, true);
+    const bool queued = drivers::panel_st7789::push_area(
+        area->x1, area->y1, (int)w, (int)h, color_p, true);
     perf::spi_end();
-    lv_disp_flush_ready(disp);
+    if (!queued) lv_disp_flush_ready(disp);
 }
 
 static void touchpad_read_cb(lv_indev_drv_t*, lv_indev_data_t* data) {
@@ -105,23 +116,27 @@ void init() {
     drivers::touch_cst816t::init();
 
     lv_init();
-    lv_disp_draw_buf_init(&draw_buf, buf, NULL, SCREEN_W * kDrawBufLines);
+    lv_disp_draw_buf_init(&draw_buf, buf1, buf2, SCREEN_W * kDrawBufLines);
 
     static lv_disp_drv_t disp_drv;
     lv_disp_drv_init(&disp_drv);
     disp_drv.hor_res = SCREEN_W;
     disp_drv.ver_res = SCREEN_H;
     disp_drv.flush_cb = disp_flush_cb;
+    disp_drv.wait_cb = disp_wait_cb;
     disp_drv.draw_buf = &draw_buf;
     // 方向由 panel 的 setRotation() 统一负责，LVGL 不再叠加软件旋转。
     disp_drv.sw_rotate = 0;
     disp_drv.rotated = LV_DISP_ROT_NONE;
+    drivers::panel_st7789::set_transfer_done(disp_flush_done, &disp_drv);
     lv_disp_drv_register(&disp_drv);
 
     static lv_indev_drv_t touch_drv;
     lv_indev_drv_init(&touch_drv);
     touch_drv.type = LV_INDEV_TYPE_POINTER;
     touch_drv.read_cb = touchpad_read_cb;
+    // 与 AppManager 的点击容差保持一致，轻触时的轻微滑动不被误判为滚动。
+    touch_drv.scroll_limit = 16;
     lv_indev_drv_register(&touch_drv);
 
     static lv_indev_drv_t keypad_drv;

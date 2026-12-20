@@ -76,7 +76,7 @@ fi
 echo "[界面]"
 shot home 100 || true
 
-for app in "PIN MAP" "DC POWER" "PWM OUT" "UART" "I2C SCAN" "Simple DSO" "FRE Count" "BLE UART" "2048"; do
+for app in "PIN MAP" "DC POWER" "PWM OUT" "UART" "I2C SCAN" "Simple DSO" "FRE Count" "BLE UART" "2048" "Settings"; do
   slug=$(echo "$app" | tr ' ' '_' | tr -d '.')
   shot "app_$slug" 110 -- --app "$app" || true
 done
@@ -99,12 +99,13 @@ else
   fail "数字键映射" "$digit_bad"
 fi
 
-# 第 10 个数字键没有对应 App：必须安全退出，不能读 apps[10]。
-timeout 90 "$APP" --fast --frames 12 --digit-at 6 --digit 10 --quiet   >"$SHOTS/digit_oob.log" 2>&1
+# 仿真序号 10 已对应新加的 Settings；越界探针改测 catalog 尾后的序号 11，
+# 必须安全退出，不能读到表外。
+timeout 90 "$APP" --fast --frames 12 --digit-at 6 --digit 11 --quiet   >"$SHOTS/digit_oob.log" 2>&1
 if [ $? -eq 0 ] && grep -q "out of range" "$SHOTS/digit_oob.log"; then
-  pass "数字键 10 越界被拦（不崩溃）"
+  pass "数字键越界被拦（序号 11 超出 catalog，不崩溃）"
 else
-  fail "数字键 10 越界" "未打印 out of range 或非零退出"
+  fail "数字键越界" "未打印 out of range 或非零退出"
 fi
 
 # ---------------- 交互链路 ----------------
@@ -178,14 +179,14 @@ else
   pass "子界面没有返回顶栏（内容不被遮）"
 fi
 
-# 主菜单 11 格全部来自 catalog（旧 home_app 自带 kMenu/kTargets 两张表，
+# 主菜单 12 格全部来自 catalog（旧 home_app 自带 kMenu/kTargets 两张表，
 # 加 App 时容易只改一处）。这里打印的是主菜单真正渲染的合并视图：
-# 槽位必须 0..10 连续，两个别名入口（Voltmeter/Device）必须仍指向原 App。
+# 槽位必须 0..11 连续，两个别名入口（Voltmeter/Device）必须仍指向原 App。
 timeout 90 "$APP" --fast --frames 20 --dump-menu --quiet >"$SHOTS/menu.log" 2>&1
 MENU_COUNT=$(grep -oE '\[menu\] count=[0-9]+' "$SHOTS/menu.log" | grep -oE '[0-9]+')
 MENU_ROWS=$(grep -cE '^\[menu\] slot=' "$SHOTS/menu.log")
-if [ "${MENU_COUNT:-0}" -eq 11 ] && [ "${MENU_ROWS:-0}" -eq 11 ]    && grep -q 'slot=5 label=Voltmeter target=DC POWER' "$SHOTS/menu.log"    && grep -q 'slot=9 label=Device target=Pin Map' "$SHOTS/menu.log"    && grep -q 'slot=3 label=UART target=UART' "$SHOTS/menu.log"    && grep -q 'slot=4 label=I2C SCAN target=I2C SCAN' "$SHOTS/menu.log"    && grep -q 'slot=10 label=2048 target=2048' "$SHOTS/menu.log"; then
-  pass "主菜单 11 格与 catalog 一致（含两个别名入口）"
+if [ "${MENU_COUNT:-0}" -eq 12 ] && [ "${MENU_ROWS:-0}" -eq 12 ]    && grep -q 'slot=5 label=Voltmeter target=DC POWER' "$SHOTS/menu.log"    && grep -q 'slot=9 label=Device target=Pin Map' "$SHOTS/menu.log"    && grep -q 'slot=3 label=UART target=UART' "$SHOTS/menu.log"    && grep -q 'slot=4 label=I2C SCAN target=I2C SCAN' "$SHOTS/menu.log"    && grep -q 'slot=10 label=2048 target=2048' "$SHOTS/menu.log"    && grep -q 'slot=11 label=Settings target=Settings' "$SHOTS/menu.log"; then
+  pass "主菜单 12 格与 catalog 一致（含两个别名入口与 Settings）"
 else
   fail "主菜单与 catalog 不一致" "count=${MENU_COUNT:-空} rows=${MENU_ROWS:-空}"
 fi
@@ -258,6 +259,95 @@ else
   fail "2048 BACK 返回" "$(grep -o 'atHome=[0-9] current=[A-Za-z0-9 ]*' "$SHOTS/g2048_back.log" | tail -1)"
 fi
 
+# 设置 App：按键提示音开关、三档音量与恢复默认都要真正作用到蜂鸣器 LEDC 通道（ch1）。
+# 仿真的 sim_ledc 在占空比变化时打印 `[buzzer] beep/silent duty=N`，据此断言硬件状态：
+#   init silent=0 → MID 12 → HIGH 24 → LOW 3 → OFF silent=0
+#   → （OFF 期间选 HIGH：只保存，不应出现新的 beep 行）
+#   → ON 用保留的 HIGH 试响 24 → 再 OFF silent=0 → RESET 回到默认 ON+LOW 试响 3。
+timeout 90 "$APP" --fast --app "Settings" --autopilot settings --frames 270 --dump 264 --quiet \
+  >"$SHOTS/settings_flow.log" 2>&1
+SEQ=$(grep -oE '\[buzzer\] (beep|silent) duty=[0-9]+' "$SHOTS/settings_flow.log")
+SEQ_CNT=$(echo "$SEQ" | grep -c 'duty=')
+SEQ_VOL=$(echo "$SEQ" | sed -n '2,4p')
+WANT_VOL=$(printf '%s\n' "[buzzer] beep duty=12" "[buzzer] beep duty=24" "[buzzer] beep duty=3")
+if [ "${SEQ_CNT:-0}" -ge 8 ] && [ "$SEQ_VOL" = "$WANT_VOL" ]; then
+  pass "设置：MID/HIGH/LOW 三档试响占空比 12/24/3（作用到 LEDC ch1）"
+else
+  fail "设置音量档位" "实际序列：$(echo "$SEQ" | tr '\n' ' ')"
+fi
+SEQ_MUTE=$(echo "$SEQ" | sed -n '5,7p')
+WANT_MUTE=$(printf '%s\n' "[buzzer] silent duty=0" "[buzzer] beep duty=24" "[buzzer] silent duty=0")
+if [ "$SEQ_MUTE" = "$WANT_MUTE" ] && [ "${SEQ_CNT:-0}" -ge 8 ]; then
+  pass "设置：关闭即静音，关闭期间选档不发声，重开沿用保留档位"
+else
+  fail "设置提示音开关" "第 5-7 次变化为：$(echo "$SEQ_MUTE" | tr '\n' ' ')"
+fi
+if [ "${SEQ_CNT:-0}" -eq 8 ] && [ "$(echo "$SEQ" | sed -n '8p')" = "[buzzer] beep duty=3" ] \
+   && grep -q 'atHome=0 current=Settings' "$SHOTS/settings_flow.log" && grep -q 'text="ON"' "$SHOTS/settings_flow.log"; then
+  pass "设置：RESET 在 OFF+HIGH 状态下恢复默认 ON+LOW"
+else
+  fail "设置恢复默认" "序列共 ${SEQ_CNT:-0} 次，实际：$(echo "$SEQ" | tr '\n' ' ')"
+fi
+
+# 设置页显式 BACK 按钮：改 MID → 关提示音 → BACK 回主菜单 → 重新点 Settings 格进入 → ON。
+# 重进后应以离开前保留的 MID（占空比 12）试响，所以 beep duty=12 总共出现 2 次；
+# 同时控件树确认已回到 Settings 且开关文案为 ON。
+timeout 90 "$APP" --fast --app "Settings" --autopilot settings-back --frames 180 --dump 168 --quiet \
+  >"$SHOTS/settings_back.log" 2>&1
+MID_BEEPS=$(grep -c '\[buzzer\] beep duty=12' "$SHOTS/settings_back.log")
+if grep -q 'back to HOME' "$SHOTS/settings_back.log" \
+   && grep -q 'atHome=0 current=Settings depth=2' "$SHOTS/settings_back.log" \
+   && grep -q 'text="ON"' "$SHOTS/settings_back.log" \
+   && [ "${MID_BEEPS:-0}" -eq 2 ]; then
+  pass "设置：BACK 返回主菜单，重进后保留开关与音量档位"
+else
+  fail "设置 BACK 与状态保留" "mid_beeps=${MID_BEEPS:-0} $(grep -o 'atHome=[0-9] current=[A-Za-z ]*' "$SHOTS/settings_back.log" | tail -1)"
+fi
+
+# 桌面布局：Settings 切 LIST → BACK 后主菜单变为单列列表（图标在左、文字在右），
+# 12 项超出一屏，在列表上纵向拖动后首行应滚出屏幕顶部。
+timeout 90 "$APP" --fast --app "HOME" --autopilot layout-list --frames 180 --dump 170 --quiet \
+  >"$SHOTS/layout_list.log" 2>&1
+LIST_ROWS=$(grep -cE '^\[rect\] +obj pos=\(24,-?[0-9]+\) size=272x72' "$SHOTS/layout_list.log")
+FIRST_ROW_Y=$(grep -oE '^\[rect\] +obj pos=\(24,-?[0-9]+\) size=272x72' "$SHOTS/layout_list.log" \
+  | head -1 | sed -E 's/.*pos=\(24,(-?[0-9]+)\).*/\1/')
+if [ "${LIST_ROWS:-0}" -eq 12 ] && [ "${FIRST_ROW_Y:-8}" -lt 0 ] \
+   && grep -q 'text="Pin Map"' "$SHOTS/layout_list.log" \
+   && grep -q 'text="Settings"' "$SHOTS/layout_list.log"; then
+  pass "桌面布局：Settings 切 LIST 后主菜单为单列列表且可纵向滑动（12 行）"
+else
+  fail "桌面布局 LIST" "rows=${LIST_ROWS:-0} first_y=${FIRST_ROW_Y:-空}"
+fi
+
+# 列表滑动松手后不应误点进 App；停止后点击可见行 I2C SCAN 应能正常进入。
+timeout 90 "$APP" --fast --app "HOME" --autopilot layout-list-tap --frames 210 --dump 200 --quiet \
+  >"$SHOTS/layout_list_tap.log" 2>&1
+if grep -q 'enter I2C SCAN, depth=2' "$SHOTS/layout_list_tap.log" \
+   && grep -q 'current=I2C SCAN' "$SHOTS/layout_list_tap.log"; then
+  pass "桌面布局：列表滑动不误触，停止后点击行可进入对应 App"
+else
+  fail "桌面布局列表点击" "$(grep -o 'atHome=[0-9] current=[A-Za-z0-9 ]*' "$SHOTS/layout_list_tap.log" | tail -1)"
+fi
+
+# RESET 恢复默认后，主菜单回到 4 列网格（首格 63x76，而非列表行的 272x72）。
+timeout 90 "$APP" --fast --app "HOME" --autopilot layout-reset --frames 150 --dump 140 --quiet \
+  >"$SHOTS/layout_reset.log" 2>&1
+if grep -q 'atHome=1 current=HOME' "$SHOTS/layout_reset.log" \
+   && grep -q 'obj pos=(26,4) size=63x76' "$SHOTS/layout_reset.log"; then
+  pass "桌面布局：RESET 恢复默认网格布局"
+else
+  fail "桌面布局 RESET" "$(grep -o 'atHome=[0-9] current=[A-Za-z0-9 ]*' "$SHOTS/layout_reset.log" | tail -1)"
+fi
+
+# 数字键盘左右应各留 13px，不能贴住或超出 320px 屏幕边缘。
+timeout 90 "$APP" --fast --app "PWM OUT" --autopilot kbd --frames 70 --dump 60 --quiet \
+  >"$SHOTS/kbd.log" 2>&1
+if grep -q 'obj pos=(13,120) size=294x120' "$SHOTS/kbd.log"; then
+  pass "键盘：弹出后左右各留 13px，不超出屏幕"
+else
+  fail "键盘宽度检查" "$(grep -oE 'obj pos=\([0-9]+,[0-9]+\) size=[0-9]+x120' "$SHOTS/kbd.log" | tail -1)"
+fi
+
 # 导航栈上限：连 push 超过 kMaxDepth 次必须被钳住（kMaxDepth=4），
 # 不钳就是越界写 stack_[]。用 --push 而不是手势，因为手势每次 pop 要等松手。
 timeout 90 "$APP" --fast --app "HOME" --push-at 20 --push-times 8 --frames 60 --dump 55 --quiet   >"$SHOTS/depth.log" 2>&1
@@ -271,7 +361,7 @@ fi
 # ---------------- 数值断言（读截图里的像素太脆，这里读日志/控件树） ----------------
 # ---------------- 布局检查 ----------------
 echo "[布局]"
-for app in "HOME" "PIN MAP" "DC POWER" "PWM OUT" "UART" "I2C SCAN" "Simple DSO" "FRE Count" "BLE UART" "2048"; do
+for app in "HOME" "PIN MAP" "DC POWER" "PWM OUT" "UART" "I2C SCAN" "Simple DSO" "FRE Count" "BLE UART" "2048" "Settings"; do
   slug=$(echo "$app" | tr ' ' '_' | tr -d '.')
   timeout 90 "$APP" --fast --app "$app" --frames 40 --layout 30 --quiet >"$SHOTS/layout_$slug.log" 2>&1
   line=$(grep -oE '越界 [0-9]+, 重叠 [0-9]+' "$SHOTS/layout_$slug.log" | tail -1)

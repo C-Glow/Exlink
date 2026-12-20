@@ -20,6 +20,7 @@ enum class AppId : uint8_t {
     Freq,
     Wireless,
     Game2048,
+    Settings,
     COUNT
 };
 

@@ -21,32 +21,33 @@ public:
     const char* name() const override { return "DC POWER"; }
 
     void onEnter() override {
-        lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
+        ui::apply_screen(lv_scr_act());
         drivers::gpio_out::power_set(false);
         // 进入界面会主动关闭输出，记录日志便于排查“自己掉电了”。
         hal::log::info("PWR", "enter, output off");
         services::ina().set_sampling(true);
 
         // 行距按 28 号字高 30px 对齐，避免数值行重叠；三行结束于 98，让开 y=100 的图表。
-        voltLbl_ = makeValueLabel(0xFF0000, 40, 8);
-        curLbl_  = makeValueLabel(0x00FF7F, 40, 38);
-        wattLbl_ = makeValueLabel(0x00FFFF, 40, 68);
+        voltLbl_ = makeValueLabel(ui::color::kAccent, 40, 8);
+        curLbl_  = makeValueLabel(ui::color::kSuccess, 40, 38);
+        wattLbl_ = makeValueLabel(ui::color::kWarning, 40, 68);
 
-        makeUnitLabel(0xFF0000, "V", 126, 8);
-        makeUnitLabel(0x00FF7F, "A", 126, 38);
-        makeUnitLabel(0xFFFF00, "W", 121, 68);
+        makeUnitLabel(ui::color::kAccent, "V", 126, 8);
+        makeUnitLabel(ui::color::kSuccess, "A", 126, 38);
+        makeUnitLabel(ui::color::kWarning, "W", 121, 68);
 
-        voltChart_ = makeChart(0, 12, 30, 100);
-        voltSer_ = lv_chart_add_series(voltChart_, lv_color_hex(0xFF0000), LV_CHART_AXIS_PRIMARY_Y);
-        curChart_ = makeChart(0, 100, 30, 153);
-        curSer_ = lv_chart_add_series(curChart_, lv_color_hex(0x00FF7F), LV_CHART_AXIS_PRIMARY_Y);
+        voltChart_ = makeChart(0, 12, 26, 100);
+        voltSer_ = lv_chart_add_series(voltChart_, lv_color_hex(ui::color::kAccent), LV_CHART_AXIS_PRIMARY_Y);
+        // 电流换算上限为 20A；曲线按 100 倍定点绘制，量程必须覆盖 0..2000。
+        curChart_ = makeChart(0, 2000, 26, 153);
+        curSer_ = lv_chart_add_series(curChart_, lv_color_hex(ui::color::kSuccess), LV_CHART_AXIS_PRIMARY_Y);
 
         makeControlButtons();
 
-        PinBadge badges[2] = {{"1", "GND", 0x696969}, {"2", "OUT", 0x8B0000}};
+        PinBadge badges[2] = {{"1", "GND", ui::pin_color::kGround}, {"2", "OUT", ui::pin_color::kPower}};
         pin_badge(lv_scr_act(), 26, 205, badges[0], ui::kBadgeFlat);
         pin_badge(lv_scr_act(), 76, 205, badges[1], ui::kBadgeFlat);
-        row_hint(lv_scr_act(), "#FFD700 ROW1#", 200, 210);
+        row_hint(lv_scr_act(), "#9FB2CC ROW1#", 200, 210);
     }
 
     void onExit() override {
@@ -73,7 +74,7 @@ public:
         // 按真实时间推进图表；若按帧计数，帧率变化会拉伸时间轴。
         if (chart_gate_.due(now_ms)) {
             lv_chart_set_next_value(voltChart_, voltSer_, s.volts);
-            lv_chart_set_next_value(curChart_, curSer_, s.amps * 100);   // 电流放大 100 倍适配 0..100 量程
+            lv_chart_set_next_value(curChart_, curSer_, s.amps * 100);   // 电流放大 100 倍适配 0..2000 量程
         }
     }
 
@@ -102,9 +103,8 @@ private:
 
     lv_obj_t* makeChart(int32_t ymin, int32_t ymax, int x, int y) {
         lv_obj_t* chart = lv_chart_create(lv_scr_act());
-        lv_obj_set_style_bg_color(chart, lv_color_hex(0x303030), LV_PART_MAIN);
-        lv_obj_set_style_line_color(chart, lv_color_hex(0x696969), LV_PART_MAIN);
-        lv_obj_set_size(chart, 260, 50);
+        ui::style_chart(chart);
+        lv_obj_set_size(chart, 258, 50);
         lv_obj_set_pos(chart, x, y);
         lv_chart_set_point_count(chart, 15);
         lv_chart_set_axis_tick(chart, LV_CHART_AXIS_PRIMARY_Y, 4, 2, 3, 2, false, 30);
@@ -116,38 +116,31 @@ private:
     }
 
     void makeControlButtons() {
-        static lv_style_t focusStyle, btnStyle;
+        static lv_style_t focusStyle;
         lv_style_init(&focusStyle);
-        lv_style_set_border_color(&focusStyle, lv_color_hex(0xFFD700));
-        lv_style_set_border_width(&focusStyle, 3);
-        lv_style_init(&btnStyle);
-        lv_style_set_bg_color(&btnStyle, lv_color_hex(0x000000));
-        lv_style_set_border_color(&btnStyle, lv_color_hex(0x808080));
-        lv_style_set_border_width(&btnStyle, 2);
+        lv_style_set_border_color(&focusStyle, lv_color_hex(ui::color::kAccent));
+        lv_style_set_border_width(&focusStyle, 2);
 
         struct BtnDef { const char* text; lv_event_cb_t cb; int x, y, w, h; };
         const BtnDef defs[] = {
-            {LV_SYMBOL_POWER, powerCb,   249, 10, 41, 83},
-            {LV_SYMBOL_PLUS,  vupCb,     203, 10, 40, 40},
-            {LV_SYMBOL_MINUS, vdownCb,   203, 51, 40, 40},
-            {"11V",           v11Cb,     155, 10, 42, 26},
-            {"5V",            v5Cb,      155, 37, 42, 26},
-            {"3V3",           v3Cb,      155, 64, 42, 26},
+            {LV_SYMBOL_POWER, powerCb,   243, 10, 41, 83},
+            {LV_SYMBOL_PLUS,  vupCb,     199, 10, 40, 40},
+            {LV_SYMBOL_MINUS, vdownCb,   199, 51, 40, 40},
+            {"11V",           v11Cb,     154, 10, 40, 26},
+            {"5V",            v5Cb,      154, 37, 40, 26},
+            {"3V3",           v3Cb,      154, 64, 40, 26},
         };
         group_ = lv_group_create();
         lv_indev_set_group(hal::display::keypad_indev, group_);
         for (auto& d : defs) {
-            lv_obj_t* btn = lv_btn_create(lv_scr_act());
-            lv_obj_set_size(btn, d.w, d.h);
+            const lv_font_t* font = d.h == 83 ? &lv_font_montserrat_28
+                                             : (d.h == 26 ? &lv_font_montserrat_20 : &lv_font_montserrat_24);
+            lv_obj_t* btn = ui::make_button(lv_scr_act(), d.text, font, d.w, d.h, ui::ButtonKind::kGhost);
             lv_obj_set_pos(btn, d.x, d.y);
-            lv_obj_add_style(btn, &btnStyle, 0);
             lv_obj_add_style(btn, &focusStyle, LV_STATE_FOCUSED);
             lv_obj_add_event_cb(btn, d.cb, LV_EVENT_CLICKED, NULL);
-            lv_obj_t* lbl = lv_label_create(btn);
-            lv_obj_center(lbl);
-            lv_label_set_text(lbl, d.text);
-            lv_obj_set_style_text_color(lbl, lv_color_hex(strstr(d.text, "V") && d.h == 26 ? 0xFFD700 : 0x87CEEB), 0);
-            lv_obj_set_style_text_font(lbl, d.h == 83 ? &lv_font_montserrat_28 : (d.h == 26 ? &lv_font_montserrat_20 : &lv_font_montserrat_24), 0);
+            // 电源键是主操作，用强调色；其余按键保持统一文本色，避免多色噪点。
+            ui::set_button_text_color(btn, d.h == 83 ? ui::color::kAccent : ui::color::kText);
             lv_group_add_obj(group_, btn);
         }
         poweronLabel_ = lv_obj_get_child(lv_scr_act(), 0);

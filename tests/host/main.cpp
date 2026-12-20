@@ -15,6 +15,7 @@ void test_spsc_ring();
 void test_menu_model();
 void test_every();
 void test_game2048();
+void test_settings();
 
 namespace host {
 extern int g_failures;
@@ -34,6 +35,7 @@ int main() {
         {"menu_model", &test_menu_model},
         {"every", &test_every},
         {"game2048", &test_game2048},
+        {"settings", &test_settings},
     };
 
     for (const Case& c : cases) {

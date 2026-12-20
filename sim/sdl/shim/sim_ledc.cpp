@@ -16,12 +16,13 @@ std::map<int, ChannelState>& channels() {
 }
 
 void note(int ch, uint32_t duty) {
-    // 蜂鸣器通道在 pins.h 中为 1，占空比非 0 表示正在发声。
+    // 蜂鸣器通道在 pins.h 中为 1，占空比非 0 表示正在发声；同时打印占空比，
+    // 便于自检断言音量档位确实作用到了硬件通道。
     static uint32_t lastDuty = 0xFFFFFFFF;
     if (duty == lastDuty) return;
     lastDuty = duty;
     if (ch == 1) {
-        sim::log_line("[buzzer] %s", duty ? "beep" : "silent");
+        sim::log_line("[buzzer] %s duty=%u", duty ? "beep" : "silent", (unsigned)duty);
     }
 }
 

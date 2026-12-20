@@ -29,7 +29,6 @@ constexpr int BUZZER_PIN    = 3;
 constexpr int BUZZER_CH     = 1;
 constexpr int BUZZER_FREQ   = 1000;
 constexpr int BUZZER_RES    = 8;
-constexpr int BUZZER_DUTY   = 3;   ///< 轻响占空比
 /// @}
 
 /// @name PWM 输出（LEDC 通道 2）

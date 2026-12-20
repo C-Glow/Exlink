@@ -18,23 +18,23 @@ public:
     const char* name() const override { return "PWM OUT"; }
 
     void onEnter() override {
-        lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
+        ui::apply_screen(lv_scr_act());
 
         lv_obj_t* img = lv_img_create(lv_scr_act());
         lv_img_set_src(img, &pwmint_png);
         lv_obj_set_pos(img, 60, 110);
 
-        PinBadge badges[2] = {{"1", "GND", 0x696969}, {"6", "PWM", 0x8B0000}};
+        PinBadge badges[2] = {{"1", "GND", ui::pin_color::kGround}, {"6", "PWM", ui::pin_color::kControl}};
         pin_badge(lv_scr_act(), 26, 205, badges[0], ui::kBadgeFlat);
         pin_badge(lv_scr_act(), 76, 205, badges[1], ui::kBadgeFlat);
-        row_hint(lv_scr_act(), "#FFD700 ROW1#", 200, 210);
+        row_hint(lv_scr_act(), "#9FB2CC ROW1#", 200, 210);
 
-        freTa_ = makeTextarea("0-100K", 92, 10);
-        dutyTa_ = makeTextarea("0-100", 92, 60);
-        makeLabel("#FFD700 FRE#", 30, 20);
-        makeLabel("#87CEFA DUTY#", 30, 70);
-        makeLabel("#FFD700 Hz#", 200, 20);
-        makeLabel("#87CEFA %#", 200, 65);
+        freTa_ = makeTextarea("0-100K", 88, 10);
+        dutyTa_ = makeTextarea("0-100", 88, 60);
+        makeLabel("#9FB2CC FRE#", 30, 20);
+        makeLabel("#9FB2CC DUTY#", 30, 70);
+        makeLabel("#38BDF8 Hz#", 186, 20);
+        makeLabel("#A78BFA %#", 186, 65);
 
         freKb_ = makeKeyboard(freTa_);
         dutyKb_ = makeKeyboard(dutyTa_);
@@ -42,22 +42,10 @@ public:
         lv_obj_add_event_cb(freTa_, showFreKb_cb, LV_EVENT_CLICKED, NULL);
         lv_obj_add_event_cb(dutyTa_, showDutyKb_cb, LV_EVENT_CLICKED, NULL);
 
-        static lv_style_t btnStyle;
-        lv_style_init(&btnStyle);
-        lv_style_set_bg_color(&btnStyle, lv_color_hex(0xFF0000));
-        lv_style_set_border_color(&btnStyle, lv_color_hex(0x000000));
-        lv_style_set_border_width(&btnStyle, 2);
-
-        pwmBtn_ = lv_btn_create(lv_scr_act());
-        lv_obj_add_style(pwmBtn_, &btnStyle, 0);
-        lv_obj_set_size(pwmBtn_, 70, 50);
-        lv_obj_set_pos(pwmBtn_, 230, 30);
+        pwmBtn_ = ui::make_button(lv_scr_act(), "OPEN", &lv_font_montserrat_18, 68, 50);
+        lv_obj_set_pos(pwmBtn_, 216, 30);
         lv_obj_add_event_cb(pwmBtn_, toggle_cb, LV_EVENT_CLICKED, NULL);
-        btnLbl_ = lv_label_create(pwmBtn_);
-        lv_obj_set_style_text_color(btnLbl_, lv_color_hex(0xFFFFFF), 0);
-        lv_obj_center(btnLbl_);
-        lv_label_set_text(btnLbl_, "OPEN");
-        lv_obj_set_style_text_font(btnLbl_, &lv_font_montserrat_18, 0);
+        btnLbl_ = lv_obj_get_child(pwmBtn_, 0);
     }
 
     void onExit() override {
@@ -99,17 +87,19 @@ private:
         lv_textarea_set_placeholder_text(ta, placeholder);
         lv_obj_set_style_text_font(ta, &lv_font_montserrat_20, LV_PART_MAIN);
         lv_textarea_set_one_line(ta, true);
-        lv_obj_set_size(ta, 100, 45);
+        lv_obj_set_size(ta, 92, 45);
         lv_obj_set_pos(ta, x, y);
+        ui::style_textarea(ta);
         return ta;
     }
 
     lv_obj_t* makeKeyboard(lv_obj_t* ta) {
         lv_obj_t* kb = lv_keyboard_create(lv_scr_act());
+        ui::style_keyboard(kb);
         lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_NUMBER);
         lv_keyboard_set_textarea(kb, ta);
         lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_event_cb(kb, kbHide_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        lv_obj_add_event_cb(kb, kbHide_cb, LV_EVENT_ALL, NULL);
         return kb;
     }
 
@@ -135,8 +125,14 @@ private:
         lv_obj_clear_flag(instance().dutyKb_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(instance().freKb_, LV_OBJ_FLAG_HIDDEN);
     }
-    static void kbHide_cb(lv_event_t* e) {   // 点键盘图标收起
-        if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
+    static void kbHide_cb(lv_event_t* e) {   // 键盘关闭、确认或取消时收起两块键盘
+        const lv_event_code_t code = lv_event_get_code(e);
+        if (code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
+            lv_obj_add_flag(instance().freKb_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(instance().dutyKb_, LV_OBJ_FLAG_HIDDEN);
+            return;
+        }
+        if (code != LV_EVENT_VALUE_CHANGED) return;
         lv_obj_t* target = lv_event_get_target(e);
         uint16_t id = lv_btnmatrix_get_selected_btn(target);
         const char* txt = lv_btnmatrix_get_btn_text(target, id);
@@ -148,6 +144,8 @@ private:
     static void toggle_cb(lv_event_t*) {
         instance().running_ = !instance().running_;
         lv_label_set_text(instance().btnLbl_, instance().running_ ? "CLOSE" : "OPEN");
+        ui::set_button_kind(instance().pwmBtn_,
+                            instance().running_ ? ui::ButtonKind::kSuccess : ui::ButtonKind::kPrimary);
     }
 
     lv_obj_t* freTa_ = nullptr;

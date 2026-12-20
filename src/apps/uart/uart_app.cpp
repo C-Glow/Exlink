@@ -23,65 +23,55 @@ public:
     const char* name() const override { return "UART"; }
 
     void onEnter() override {
-        lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(0x000000), 0);
+        ui::apply_screen(lv_scr_act());
 
         PinBadge badges[3] = {
-            {"1", "GND", 0x696969},
-            {"12", "RX", 0xFFA500},
-            {"13", "TX", 0xFFA500},
+            {"1", "GND", ui::pin_color::kGround},
+            {"12", "RX", ui::pin_color::kUart},
+            {"13", "TX", ui::pin_color::kUart},
         };
         pin_badge(lv_scr_act(), 26, 205, badges[0], ui::kBadgeFlat);
         pin_badge(lv_scr_act(), 76, 205, badges[1], ui::kBadgeFlat);
         pin_badge(lv_scr_act(), 126, 205, badges[2], ui::kBadgeFlat);
-        row_hint(lv_scr_act(), "#FFD700 ROW1#", 200, 210);
+        row_hint(lv_scr_act(), "#9FB2CC ROW1#", 200, 210);
 
         lv_obj_t* title = lv_label_create(lv_scr_act());
-        lv_label_set_text(title, "#00FF7F UART#");
+        lv_label_set_text(title, "UART");
+        lv_obj_set_style_text_color(title, lv_color_hex(ui::color::kText), 0);
         lv_obj_set_style_text_font(title, &lv_font_montserrat_28, 0);
         lv_obj_set_pos(title, 35, 32);
-        lv_label_set_recolor(title, true);
 
         lv_obj_t* baudLbl = lv_label_create(lv_scr_act());
-        lv_label_set_text(baudLbl, "#00FFFF baudRate#");
+        lv_label_set_text(baudLbl, "baudRate");
+        lv_obj_set_style_text_color(baudLbl, lv_color_hex(ui::color::kTextDim), 0);
         lv_obj_set_style_text_font(baudLbl, &lv_font_montserrat_18, 0);
         lv_obj_set_pos(baudLbl, 190, 5);
-        lv_label_set_recolor(baudLbl, true);
 
         area_ = lv_textarea_create(lv_scr_act());
-        lv_obj_set_size(area_, 269, 86);
+        lv_obj_set_size(area_, 258, 86);
         lv_obj_set_pos(area_, 26, 75);
         lv_textarea_set_placeholder_text(area_, "Use '\\n' as the end of the usart information");
+        ui::style_textarea(area_);
 
         inTa_ = lv_textarea_create(lv_scr_act());
-        lv_obj_set_size(inTa_, 210, 36);
+        lv_obj_set_size(inTa_, 200, 36);
         lv_obj_set_pos(inTa_, 26, 165);
         lv_textarea_set_one_line(inTa_, true);
         lv_textarea_set_max_length(inTa_, 64);
         lv_textarea_set_placeholder_text(inTa_, "Send...");
         lv_obj_set_style_text_font(inTa_, &lv_font_montserrat_16, 0);
+        ui::style_textarea(inTa_);
         lv_obj_add_event_cb(inTa_, showKb_cb, LV_EVENT_CLICKED, NULL);
 
         // 键盘改为首次点击输入框时再创建，避免每次进入页面都构建整块键盘。
         kb_ = nullptr;
 
-        static lv_style_t sendStyle;
-        lv_style_init(&sendStyle);
-        lv_style_set_bg_color(&sendStyle, lv_color_hex(0x1E90FF));
-        lv_style_set_border_color(&sendStyle, lv_color_hex(0x000000));
-        lv_style_set_border_width(&sendStyle, 2);
-        lv_obj_t* sendBtn = lv_btn_create(lv_scr_act());
-        lv_obj_add_style(sendBtn, &sendStyle, 0);
-        lv_obj_set_size(sendBtn, 52, 36);
-        lv_obj_set_pos(sendBtn, 241, 165);
+        lv_obj_t* sendBtn = ui::make_button(lv_scr_act(), "SEND", &lv_font_montserrat_16, 52, 36);
+        lv_obj_set_pos(sendBtn, 232, 165);
         lv_obj_add_event_cb(sendBtn, send_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_t* sendLbl = lv_label_create(sendBtn);
-        lv_obj_set_style_text_color(sendLbl, lv_color_hex(0xFFFFFF), 0);
-        lv_obj_center(sendLbl);
-        lv_label_set_text(sendLbl, "SEND");
-        lv_obj_set_style_text_font(sendLbl, &lv_font_montserrat_16, 0);
 
         baudList_ = lv_dropdown_create(lv_scr_act());
-        lv_obj_set_size(baudList_, 105, 40);
+        lv_obj_set_size(baudList_, 94, 40);
         lv_obj_set_pos(baudList_, 190, 30);
         lv_dropdown_set_options(baudList_,
             "1200\n2400\n4800\n9600\n19200\n38400\n76800\n115200\n128000\n230400\n256000\n460800\n921600");
@@ -91,23 +81,12 @@ public:
         }
         lv_dropdown_set_selected(baudList_, sel);
         lv_obj_add_event_cb(baudList_, baudChanged_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        ui::style_dropdown(baudList_);
 
-        static lv_style_t btnStyle;
-        lv_style_init(&btnStyle);
-        lv_style_set_bg_color(&btnStyle, lv_color_hex(0xFF0000));
-        lv_style_set_border_color(&btnStyle, lv_color_hex(0x000000));
-        lv_style_set_border_width(&btnStyle, 2);
-
-        openBtn_ = lv_btn_create(lv_scr_act());
-        lv_obj_add_style(openBtn_, &btnStyle, 0);
-        lv_obj_set_size(openBtn_, 70, 52);
+        openBtn_ = ui::make_button(lv_scr_act(), "OPEN", &lv_font_montserrat_18, 70, 52);
         lv_obj_set_pos(openBtn_, 118, 20);
         lv_obj_add_event_cb(openBtn_, toggle_cb, LV_EVENT_CLICKED, NULL);
-        btnLbl_ = lv_label_create(openBtn_);
-        lv_obj_set_style_text_color(btnLbl_, lv_color_hex(0xFFFFFF), 0);
-        lv_obj_center(btnLbl_);
-        lv_label_set_text(btnLbl_, "OPEN");
-        lv_obj_set_style_text_font(btnLbl_, &lv_font_montserrat_18, 0);
+        btnLbl_ = lv_obj_get_child(openBtn_, 0);
         updateBtn();
     }
 
@@ -116,6 +95,8 @@ public:
             services::serial_router_release(services::SerialConsumer::UartTool);
             running_ = false;
         }
+        // 键盘是屏幕子对象，随界面清理一起销毁；清掉别名，避免下次进入误用悬空指针。
+        kb_ = nullptr;
     }
 
     void onLoop(uint32_t now_ms) override {
@@ -151,7 +132,7 @@ private:
     }
 
     void updateBtn() {
-        lv_obj_set_style_bg_color(openBtn_, lv_color_hex(running_ ? 0x00FF7F : 0xFF0000), 0);
+        ui::set_button_kind(openBtn_, running_ ? ui::ButtonKind::kSuccess : ui::ButtonKind::kPrimary);
         lv_label_set_text(btnLbl_, running_ ? "CLOSE" : "OPEN");
     }
 
@@ -169,6 +150,7 @@ private:
         UartApp& self = instance();
         if (!self.kb_) {
             self.kb_ = lv_keyboard_create(lv_scr_act());
+            ui::style_keyboard(self.kb_);
             lv_keyboard_set_textarea(self.kb_, self.inTa_);
             lv_obj_add_event_cb(self.kb_, kb_cb, LV_EVENT_ALL, NULL);
         }
